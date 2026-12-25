@@ -21,6 +21,9 @@ emails saved to a folder. See `docs/LAUNCH.md` for what is needed to use it for 
    notepad "$env:USERPROFILE\.fb-autopilot\.env"
    ```
 
+   Already have a `.env` from before? Keep it, and check it has these lines for practice mode:
+   `META_FAKE=1`, `AI_FAKE=1`, `META_INBOX=0`.
+
 3. Replace `choose-a-long-password` in **both** places with your own long password (letters and numbers only).
 4. Start the database and create its tables:
 

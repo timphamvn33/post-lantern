@@ -81,9 +81,11 @@ export function geminiWriter(apiKey: string, client = defaultClient(apiKey)): Wr
     const parts = [...(photo ? [await image(photo)] : []), { text }]
     const config = { systemInstruction: system, responseMimeType: 'application/json', responseJsonSchema: z.toJSONSchema(schema) }
     let response
+    let used = ''
     for (const model of MODELS) {
       try {
         response = await client.models.generateContent({ model, contents: [{ role: 'user', parts }], config })
+        used = model
         break
       } catch (error) {
         console.error(explain(error, model))
@@ -92,12 +94,16 @@ export function geminiWriter(apiKey: string, client = defaultClient(apiKey)): Wr
     }
     if (!response) throw new WriterError('unavailable')
     const finish = response.candidates?.[0]?.finishReason
-    if (response.promptFeedback?.blockReason || (finish && REFUSALS.includes(finish))) throw new WriterError('refused')
-    if (finish !== 'STOP') throw new WriterError('unusable')
+    const blocked = response.promptFeedback?.blockReason
+    if (blocked || finish !== 'STOP') {
+      // Both are fixed words from Google's list, never text from the request or the answer.
+      console.error(`AI answer from ${used} not used: ${blocked ?? finish ?? 'no finish reason'}.`)
+      throw new WriterError(blocked || (finish && REFUSALS.includes(finish)) ? 'refused' : 'unusable')
+    }
     try {
       return schema.parse(JSON.parse(response.text ?? ''))
     } catch {
-      console.error('AI request failed: the answer could not be read.')
+      console.error(`AI answer from ${used} not used: it was not in the expected form.`)
       throw new WriterError('unusable')
     }
   }

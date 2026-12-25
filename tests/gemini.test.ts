@@ -75,3 +75,20 @@ describe('when a model is too busy', () => {
     expect(asked).toHaveLength(1)
   })
 })
+
+describe('when an answer cannot be used', () => {
+  test.each([
+    [answer('{"message":"SECRET TEXT"}', 'MAX_TOKENS'), 'MAX_TOKENS'],
+    [answer('', 'SAFETY'), 'SAFETY'],
+    [{ promptFeedback: { blockReason: 'PROHIBITED_CONTENT' } }, 'PROHIBITED_CONTENT'],
+    [{ text: 'SECRET TEXT' }, 'no finish reason'],
+  ])('the log names the model and why: %j', async (response, why) => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    await expect(writer(response).write(request)).rejects.toThrow()
+    const line = log.mock.calls.flat().join(' ')
+    expect(line).toContain('gemini-3.8-flash')
+    expect(line).toContain(why)
+    expect(line).not.toContain('SECRET')
+    log.mockRestore()
+  })
+})

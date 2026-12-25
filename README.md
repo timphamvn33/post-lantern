@@ -1,7 +1,10 @@
 # FB Autopilot
 
-Stage 1: sign in by email link, set up a business, record prices and offers, upload photos.
-It runs on your computer only. It does not post to Facebook or use AI yet.
+Drafts Facebook Page posts for a local business from its own photos, prices and offers. The owner
+approves each week's drafts; approved posts are published on schedule.
+
+Without any keys it runs in **practice mode**: a pretend Facebook, sample drafts instead of AI, and
+emails saved to a folder. See `docs/LAUNCH.md` for what is needed to use it for real.
 
 ## You need
 
@@ -29,31 +32,26 @@ It runs on your computer only. It does not post to Facebook or use AI yet.
 ## Run
 
 ```powershell
-pnpm dev
+pnpm db:migrate   # again after every update
+pnpm dev          # the website and the background worker
 ```
 
-Open http://localhost:3000 and sign in with any email address. No email is sent yet: the sign-in link
-is printed in the terminal window where `pnpm dev` is running.
+Open http://localhost:3000 and sign in with any email address. In practice mode no email is sent: the
+sign-in link is printed in the terminal.
 
-Your photos are kept in `%USERPROFILE%\.fb-autopilot\data`.
+To try the whole flow: set up a business, add a price or offer, upload a photo, open **Facebook Page**
+and connect the pretend Page, then use **Posts**.
+
+Your photos are kept in `%USERPROFILE%\.fb-autopilot\data`. The pretend Page is the file
+`fake-meta.json` there.
 
 ## Checks
 
 - `pnpm check` runs type checks, lint, tests, a build and a scan for vulnerable libraries.
-- Browser test (uses a throwaway database, never your own):
-
-  ```powershell
-  docker run -d --name fbap-test-db -e POSTGRES_PASSWORD=test-only -e POSTGRES_DB=fb_autopilot -p 127.0.0.1:55432:5432 postgres:17
-  $env:DATABASE_URL = "postgres://postgres:test-only@127.0.0.1:55432/fb_autopilot"
-  pnpm db:migrate
-  $env:E2E_DATABASE_URL = $env:DATABASE_URL
-  pnpm exec playwright install chromium
-  pnpm test:e2e
-  Remove-Item Env:DATABASE_URL, Env:E2E_DATABASE_URL
-  docker rm -f fbap-test-db
-  ```
+- `pnpm e2e` runs the browser tests on a fresh throwaway database (Git Bash, Docker running).
+  First time: `pnpm exec playwright install chromium`. `E2E_PROD=1 pnpm e2e` tests the production build.
+- `pnpm zap` runs the OWASP ZAP baseline scan on a local copy. The report is in `zap-report/`.
 
 ## Not ready for the internet
 
-Hosting is stage 2. It still needs a real email provider, cloud photo storage, `/privacy`,
-a database user that is not a superuser, and the visitor's address set by the hosting proxy.
+See `docs/LAUNCH.md`.

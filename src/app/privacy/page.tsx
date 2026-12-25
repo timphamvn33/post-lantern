@@ -25,7 +25,7 @@ export default function PrivacyPage() {
         <li>Our email, payment and hosting providers, only to run the service. Data is stored in the United States.</li>
       </ul>
       <h2>How long we keep it</h2>
-      <p>Until you delete it or your account. Sign-in records are removed after about a day.</p>
+      <p>Until you delete it or your account. Sign-in records are removed after about a day, and comments and messages after 90 days.</p>
       <h2>Deleting your data</h2>
       <ul>
         <li>Disconnect your Page to delete the Facebook tokens.</li>

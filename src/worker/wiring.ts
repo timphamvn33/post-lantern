@@ -18,6 +18,7 @@ export function jobDeps(db: Db): JobDeps {
     mailer: getMailer(),
     storage: localStorage(env.DATA_DIR),
     appUrl: env.APP_URL,
+    inbox: env.META_INBOX,
     ...(charged && {
       allowed: (ctx) => planAllows(db, ctx),
       weeklyLimit: async (ctx) => PLANS[((await getSubscription(db, ctx))?.plan ?? 'starter') as PlanId].postsPerWeek,

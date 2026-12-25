@@ -5,6 +5,7 @@ import type { Db } from '@/db/client'
 import { businesses, memberships, notices, pageConnections, users } from '@/db/schema'
 import { withTenant, type TenantContext } from '@/db/tenant'
 import { todayIn } from '@/facts/money'
+import { processInbox, purgeInbox } from '@/inbox/inbox'
 import type { Mailer } from '@/mail/mailer'
 import type { MetaClient } from '@/meta/client'
 import type { PhotoStorage } from '@/photos/storage'
@@ -21,6 +22,8 @@ export type JobDeps = {
   mailer: Mailer
   storage: PhotoStorage
   appUrl: string
+  /** Comments and messages are handled only when the inbox permissions are enabled. */
+  inbox?: boolean
   /** Whether the business's plan includes the service. */
   allowed?: (ctx: TenantContext) => Promise<boolean>
   /** The most drafts the plan makes in a week. */
@@ -103,6 +106,7 @@ async function forBusiness(db: Db, deps: JobDeps, ctx: TenantContext, email: str
     }
   }
   if (!allowed) return
+  if (deps.inbox && deps.meta && deps.key) await processInbox(db, { meta: deps.meta, key: deps.key, writer: deps.writer }, ctx, now)
   await weekly(db, deps, ctx, email, now)
   await remind(db, deps, ctx, email, now)
 }
@@ -116,6 +120,7 @@ export async function runJobs(db: Db, deps: JobDeps, now = new Date()): Promise<
     .innerJoin(users, eq(users.id, memberships.userId))
   const log = deps.log ?? console.error
   await purgeExpired(db, now)
+  await purgeInbox(db, now)
   for (const { email, ...ctx } of owners) {
     try {
       await forBusiness(db, deps, ctx, email, now)

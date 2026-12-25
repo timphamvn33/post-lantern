@@ -18,7 +18,11 @@ export async function signIn(page: Page, email: string) {
   await page.goto('/signin')
   await page.getByLabel('Email').fill(email)
   await page.getByRole('button', { name: 'Email me a link' }).click()
-  await expect(page.getByRole('status')).toHaveText('Check your email for a sign-in link.')
+  // A development server opens the link straight away; a production one says to check email.
+  await page.waitForURL(/status=sent|\/signin\/confirm/)
+  if (page.url().includes('status=sent')) {
+    await expect(page.getByRole('status')).toHaveText('Check your email for a sign-in link.')
+  }
   const link = await signInLink(email)
   // Opening the link, as an email scanner would, must not use it up.
   await page.goto(link)

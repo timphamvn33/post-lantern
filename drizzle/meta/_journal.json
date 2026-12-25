@@ -43,6 +43,13 @@
       "when": 1798221562237,
       "tag": "0005_supreme_big_bertha",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798233182178,
+      "tag": "0006_cool_stark_industries",
+      "breakpoints": true
     }
   ]
 }

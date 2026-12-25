@@ -94,7 +94,8 @@ fieldset legend { padding: 0 0.4rem; color: var(--accent); }
 img { max-width: 100%; height: auto; border-radius: 0.6rem; border: 1px solid var(--line); }
 ul.grid { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: 0.75rem; }
 ul.grid li { display: flex; flex-direction: column; gap: 0.5rem; }
-ul.grid img { width: 100%; aspect-ratio: 1; object-fit: cover; }
+ul.grid img, ul.grid video { width: 100%; aspect-ratio: 1; object-fit: cover; }
+video { max-width: 100%; max-height: 22rem; border-radius: 0.6rem; background: #000; }
 .row { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.6rem; align-items: center; }
 
 /* Numbers at a glance */

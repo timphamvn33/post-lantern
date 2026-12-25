@@ -20,7 +20,7 @@ export function graphClient(config: Config): MetaClient {
   const send = config.fetch ?? fetch
   const proof = (token: string) => createHmac('sha256', config.appSecret).update(token).digest('hex')
 
-  async function call(method: string, path: string, params: Record<string, string>, file?: Buffer): Promise<Json> {
+  async function call(method: string, path: string, params: Record<string, string>, file?: { data: Buffer; type: string; name: string }): Promise<Json> {
     const url = new URL(path.startsWith('https://') ? path : `${GRAPH}/${path}`)
     const all = { ...params }
     if (all.access_token) all.appsecret_proof = proof(all.access_token)
@@ -31,7 +31,7 @@ export function graphClient(config: Config): MetaClient {
     } else if (file) {
       body = new FormData()
       for (const [k, v] of Object.entries(all)) body.set(k, v)
-      body.set('source', new Blob([new Uint8Array(file)], { type: 'image/jpeg' }), 'photo.jpg')
+      body.set('source', new Blob([new Uint8Array(file.data)], { type: file.type }), file.name)
     } else {
       body = new URLSearchParams(all)
     }
@@ -39,7 +39,8 @@ export function graphClient(config: Config): MetaClient {
     let status: number
     let json: Json
     try {
-      const response = await send(url, { method, body, signal: AbortSignal.timeout(30_000) })
+      // A video takes far longer to send than anything else.
+      const response = await send(url, { method, body, signal: AbortSignal.timeout(file?.type.startsWith('video/') ? 300_000 : 30_000) })
       status = response.status
       json = (await response.json()) as Json
     } catch {
@@ -106,12 +107,20 @@ export function graphClient(config: Config): MetaClient {
     },
 
     async publishPhoto(pageId, token, message, jpeg) {
-      const json = await call('POST', `${pageId}/photos`, { caption: message, access_token: token }, jpeg)
+      const json = await call('POST', `${pageId}/photos`, { caption: message, access_token: token }, { data: jpeg, type: 'image/jpeg', name: 'photo.jpg' })
       return { postId: text(json.post_id) }
     },
 
+    async publishVideo(pageId, token, message, video, type) {
+      const file = { data: video, type, name: type === 'video/quicktime' ? 'video.mov' : 'video.mp4' }
+      const json = await call('POST', `https://graph-video.facebook.com/${VERSION}/${pageId}/videos`, { description: message, access_token: token }, file)
+      return { postId: text(json.id) }
+    },
+
     async editPost(postId, token, message) {
-      await call('POST', postId, { message, access_token: token })
+      // A post's id is "page_post". A video has a plain id, and its words are its description.
+      const field = postId.includes('_') ? 'message' : 'description'
+      await call('POST', postId, { [field]: message, access_token: token })
     },
 
     async deletePost(postId, token) {

@@ -91,6 +91,8 @@ export const photos = pgTable(
     id: id(),
     businessId: businessId(),
     storageKey: text('storage_key').notNull(),
+    // Videos share this table, so scheduling, approval and deletion treat both alike.
+    kind: text('kind').$type<'photo' | 'video'>().notNull().default('photo'),
     sha256: text('sha256').notNull(),
     width: integer('width').notNull(),
     height: integer('height').notNull(),

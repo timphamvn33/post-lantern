@@ -66,7 +66,7 @@ async function nextPhoto(db: Db, storage: PhotoStorage, ctx: TenantContext, at: 
     .filter((p) => at.getTime() - p.lastUsed >= PHOTO_REST_DAYS * 86_400_000)
     .sort((a, b) => a.lastUsed - b.lastUsed)
   if (!rested[0]) return { id: null, data: null }
-  return { id: rested[0].id, data: await storage.get(rested[0].storageKey) }
+  return { id: rested[0].id, data: rested[0].kind === 'photo' ? await storage.get(rested[0].storageKey) : null }
 }
 
 async function compose(
@@ -168,7 +168,8 @@ export async function writeNow(
 async function loadPhoto(db: Db, storage: PhotoStorage, ctx: TenantContext, photoId: string): Promise<Buffer | null> {
   const rows = await withTenant(db, ctx, (tx) => tx.select().from(photos).where(eq(photos.businessId, ctx.businessId)))
   const row = rows.find((p) => p.id === photoId)
-  return row ? storage.get(row.storageKey) : null
+  // The AI is sent pictures only: a video is for the owner to watch before approving.
+  return row?.kind === 'photo' ? storage.get(row.storageKey) : null
 }
 
 export async function rewritePost(db: Db, deps: DraftDeps, ctx: TenantContext, id: string, now = new Date()): Promise<boolean> {

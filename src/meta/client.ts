@@ -24,6 +24,7 @@ export interface MetaClient {
   listPages(userToken: string): Promise<ManagedPage[]>
   publishText(pageId: string, pageToken: string, message: string): Promise<{ postId: string }>
   publishPhoto(pageId: string, pageToken: string, message: string, jpeg: Buffer): Promise<{ postId: string }>
+  publishVideo(pageId: string, pageToken: string, message: string, video: Buffer, type: string): Promise<{ postId: string }>
   editPost(postId: string, pageToken: string, message: string): Promise<void>
   deletePost(postId: string, pageToken: string): Promise<void>
   recentPosts(pageId: string, pageToken: string): Promise<RemotePost[]>

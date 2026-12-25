@@ -1,10 +1,11 @@
 import { and, eq, exists, inArray, isNull, lt, lte, ne, sql } from 'drizzle-orm'
 import { audit } from '@/db/audit'
 import type { Db } from '@/db/client'
-import { businesses, photos, posts } from '@/db/schema'
+import { businesses, posts } from '@/db/schema'
 import { withTenant, type TenantContext } from '@/db/tenant'
 import { MetaError, type MetaClient } from '@/meta/client'
 import { markNeedsReconnect, pageAccess } from '@/meta/connect'
+import { getMedia } from '@/photos/photos'
 import type { PhotoStorage } from '@/photos/storage'
 import { approvePost, checkText, getPost, LATE_LIMIT_MS, listPosts, type Post } from './posts'
 import type { Warning } from '@/db/schema'
@@ -27,11 +28,12 @@ async function set(db: Db, ctx: TenantContext, id: string, values: Partial<Post>
   })
 }
 
-async function photoData(db: Db, storage: PhotoStorage, ctx: TenantContext, photoId: string): Promise<Buffer> {
-  const [row] = await withTenant(db, ctx, (tx) =>
-    tx.select({ key: photos.storageKey }).from(photos).where(and(eq(photos.id, photoId), eq(photos.businessId, ctx.businessId))),
-  )
-  return storage.get(row.key)
+async function send(db: Db, deps: PublishDeps, ctx: TenantContext, post: Post, page: { pageId: string; token: string }) {
+  if (!post.photoId) return deps.meta.publishText(page.pageId, page.token, post.message)
+  const media = (await getMedia(db, deps.storage, ctx, post.photoId))!
+  return media.kind === 'video'
+    ? deps.meta.publishVideo(page.pageId, page.token, post.message, media.data, media.type)
+    : deps.meta.publishPhoto(page.pageId, page.token, post.message, media.data)
 }
 
 export async function publishPost(db: Db, deps: PublishDeps, ctx: TenantContext, id: string, now = new Date()): Promise<PublishResult> {
@@ -86,12 +88,7 @@ export async function publishPost(db: Db, deps: PublishDeps, ctx: TenantContext,
 
   let postId: string
   try {
-    const image = post.photoId ? await photoData(db, deps.storage, ctx, post.photoId) : null
-    postId = (
-      image
-        ? await deps.meta.publishPhoto(page.pageId, page.token, post.message, image)
-        : await deps.meta.publishText(page.pageId, page.token, post.message)
-    ).postId
+    postId = (await send(db, deps, ctx, post, page)).postId
   } catch (error) {
     const kind = error instanceof MetaError ? error.kind : 'local'
     if (kind === 'unknown') {
@@ -108,7 +105,7 @@ export async function publishPost(db: Db, deps: PublishDeps, ctx: TenantContext,
       return 'retry'
     }
     const reason =
-      kind === 'local' ? 'The photo could not be read.' : `Facebook refused the post. ${(error as Error).message}`
+      kind === 'local' ? 'The photo or video could not be read.' : `Facebook refused the post. ${(error as Error).message}`
     await set(db, ctx, id, { status: 'FAILED', error: reason }, 'post.failed')
     return 'failed'
   }

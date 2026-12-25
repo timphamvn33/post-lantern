@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import sharp from 'sharp'
+import { video } from '../test/helpers/video'
 import { setUp, signIn, watchForProblems } from './helpers'
 
 test('an owner sets up a business, and another cannot see its photo', async ({ page, browser }) => {
@@ -37,7 +38,7 @@ test('an owner sets up a business, and another cannot see its photo', async ({ p
   // Photos live on the Posts page; prices and offers have no page for now.
   for (const gone of ['Photos', 'Prices and offers']) await expect(page.getByRole('link', { name: gone })).toHaveCount(0)
   const jpeg = await sharp({ create: { width: 300, height: 200, channels: 3, background: '#c33' } }).jpeg().toBuffer()
-  await page.getByLabel('Add a photo').setInputFiles({ name: 'nails.jpg', mimeType: 'image/jpeg', buffer: jpeg })
+  await page.getByLabel('Add a photo or short video').setInputFiles({ name: 'nails.jpg', mimeType: 'image/jpeg', buffer: jpeg })
   await page.getByLabel(/I have the right/).check()
   await page.getByRole('button', { name: 'Upload' }).click()
   await expect(page.getByRole('status')).toHaveText('Photo added.')
@@ -45,6 +46,15 @@ test('an owner sets up a business, and another cannot see its photo', async ({ p
   await expect(image).toBeVisible()
   await expect.poll(() => image.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(300)
   const photoUrl = (await image.getAttribute('src'))!
+
+  // A short video is kept, shown, and served in parts to the player.
+  await page.getByLabel('Add a photo or short video').setInputFiles({ name: 'clip.mp4', mimeType: 'video/mp4', buffer: video() })
+  await page.getByLabel(/I have the right/).check()
+  await page.getByRole('button', { name: 'Upload' }).click()
+  await expect(page.getByRole('status')).toHaveText('Video added.')
+  const clip = (await page.getByLabel('Uploaded video').getAttribute('src'))!
+  const part = await page.request.get(clip, { headers: { range: 'bytes=4-7' } })
+  expect([part.status(), part.headers()['content-type'], (await part.body()).toString()]).toEqual([206, 'video/mp4', 'ftyp'])
 
   const other = await browser.newContext()
   const otherPage = await other.newPage()

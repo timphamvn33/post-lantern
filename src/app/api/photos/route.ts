@@ -3,7 +3,7 @@ import { allow } from '@/auth/rate-limit'
 import { getDb } from '@/db/client'
 import { getEnv } from '@/env'
 import { addPhoto } from '@/photos/photos'
-import { MAX_UPLOAD_BYTES } from '@/photos/process'
+import { MAX_VIDEO_BYTES } from '@/photos/video'
 import { localStorage } from '@/photos/storage'
 import { currentUser, findBusinessId } from '@/web/current-user'
 import { isSameOrigin } from '@/web/origin'
@@ -20,7 +20,8 @@ export async function POST(request: NextRequest) {
   // Refuse before reading the body. The extra allows for the form's own wrapping.
   const length = Number(request.headers.get('content-length'))
   if (!length) return new NextResponse(null, { status: 411 })
-  if (length > MAX_UPLOAD_BYTES + 100_000) return back('too_large')
+  // Videos are the largest thing accepted; photos are held to their own limit afterwards.
+  if (length > MAX_VIDEO_BYTES + 100_000) return back('too_large')
 
   const db = getDb()
   if (!(await allow(db, `upload:${businessId}`, 60, 60 * 60_000, new Date()))) return back('rate_limited')
@@ -33,5 +34,6 @@ export async function POST(request: NextRequest) {
     data: Buffer.from(await file.arrayBuffer()),
     rightsConfirmed: form.get('rights') === 'on',
   })
-  return back(result.ok ? 'added' : result.reason)
+  const added = file.type.startsWith('video/') ? 'video_added' : 'added'
+  return back(result.ok ? added : result.reason)
 }

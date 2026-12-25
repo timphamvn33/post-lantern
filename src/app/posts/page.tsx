@@ -20,10 +20,13 @@ const MESSAGES: Record<string, string> = {
   needs_decision: 'Read the warnings, then tick the box to approve.',
   held: 'This post has no text or is too long. Change the words.',
   added: 'Photo added.',
+  video_added: 'Video added.',
+  video_length: 'Use a video between 3 and 90 seconds.',
+  video_limit: 'You have 20 videos, the most allowed. Delete one first.',
   rights: 'Confirm that you have the right to use this photo.',
   limit: 'You have 200 photos, the most allowed. Delete some first.',
-  too_large: 'That photo is too large. Use one under 10 MB.',
-  unsupported: 'Use a JPEG, PNG or WebP photo.',
+  too_large: 'That file is too large. A photo can be 10 MB, a video 50 MB.',
+  unsupported: 'Use a JPEG, PNG or WebP photo, or an MP4 or MOV video.',
   heic: 'iPhone HEIC photos are not supported yet. On your iPhone choose Settings, Camera, Formats, Most Compatible, or send a JPEG.',
   rate_limited: 'Too many uploads. Try again in an hour.',
   too_late: 'Its time has passed.',
@@ -78,12 +81,17 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
     timeZone: profile!.timezone, weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit',
   })
 
-  const picture = (post: Post) =>
-    post.photoId && (
+  const videos = new Set(photos.filter((p) => p.kind === 'video').map((p) => p.id))
+  const show = (mediaId: string, label: string) =>
+    videos.has(mediaId) ? (
+      <video src={`/api/photos/${mediaId}`} aria-label={label} controls preload="metadata" playsInline />
+    ) : (
       // Private route: the image optimiser would fetch it without the session.
       // eslint-disable-next-line @next/next/no-img-element
-      <img src={`/api/photos/${post.photoId}`} alt="Photo for this post" width={200} />
+      <img src={`/api/photos/${mediaId}`} alt={label} width={200} />
     )
+  const picture = (post: Post) =>
+    post.photoId && show(post.photoId, videos.has(post.photoId) ? 'Video for this post' : 'Photo for this post')
   const head = (post: Post, at = post.scheduledAt) => (
     <p className="card-head">
       <strong>{when.format(at)}</strong>
@@ -190,14 +198,15 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
       </section>
 
       <section>
-        <h2>Photos</h2>
+        <h2>Photos and videos</h2>
         {unused < profile!.postingDays.length && (
-          <p>{unused === 0 ? 'No unused photos are left.' : `Only ${unused} unused photo(s) left.`} Add more for next week.</p>
+          <p>{unused === 0 ? 'No unused photos or videos are left.' : `Only ${unused} unused photo(s) or video(s) left.`} Add more for next week.</p>
         )}
         <form action="/api/photos" method="post" encType="multipart/form-data">
-          <label>Add a photo <input type="file" name="photo" accept="image/jpeg,image/png,image/webp" required /></label>
+          <label>Add a photo or short video <input type="file" name="photo" accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime" required /></label>
+          <p className="note">Videos: MP4 or MOV, 3 to 90 seconds, up to 50 MB. The AI cannot watch them, so check the words before you approve.</p>
           <label>
-            <input type="checkbox" name="rights" required /> I have the right to use this photo, and permission from
+            <input type="checkbox" name="rights" required /> I have the right to use this photo or video, and permission from
             anyone who can be recognised in it.
           </label>
           <button type="submit">Upload</button>
@@ -205,9 +214,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
         <ul className="grid">
           {photos.map((p) => (
             <li key={p.id}>
-              {/* Private route: the image optimiser would fetch it without the session. */}
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={`/api/photos/${p.id}`} alt="Uploaded photo" width={200} />
+              {show(p.id, p.kind === 'video' ? 'Uploaded video' : 'Uploaded photo')}
               <form action={removePhoto}>
                 <input type="hidden" name="id" value={p.id} />
                 <button type="submit" className="quiet">Delete</button>
@@ -222,11 +229,11 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
         <form action={createNow}>
           <label>Your words, or notes for the AI<textarea name="message" rows={3} maxLength={2000} /></label>
           <label>
-            Photo
+            Photo or video
             <select name="photoId" defaultValue="">
-              <option value="">No photo</option>
+              <option value="">None</option>
               {photos.map((p, i) => (
-                <option key={p.id} value={p.id}>Photo {photos.length - i}, added {when.format(p.createdAt)}</option>
+                <option key={p.id} value={p.id}>{p.kind === 'video' ? 'Video' : 'Photo'} {photos.length - i}, added {when.format(p.createdAt)}</option>
               ))}
             </select>
           </label>

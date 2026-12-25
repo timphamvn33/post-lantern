@@ -17,7 +17,7 @@ test('connect, draft, approve, publish, reply, and delete the account', async ({
   await setUp(page, 'Maple Barbers')
 
   const jpeg = await sharp({ create: { width: 300, height: 200, channels: 3, background: '#358' } }).jpeg().toBuffer()
-  await page.getByLabel('Add a photo').setInputFiles({ name: 'shop.jpg', mimeType: 'image/jpeg', buffer: jpeg })
+  await page.getByLabel('Add a photo or short video').setInputFiles({ name: 'shop.jpg', mimeType: 'image/jpeg', buffer: jpeg })
   await page.getByLabel(/I have the right/).check()
   await page.getByRole('button', { name: 'Upload' }).click()
   await expect(page.getByRole('status')).toHaveText('Photo added.')
@@ -34,7 +34,7 @@ test('connect, draft, approve, publish, reply, and delete the account', async ({
   await page.getByRole('link', { name: 'Posts' }).click()
   const addNow = page.locator('section', { has: page.getByRole('heading', { name: 'Add a post now' }) })
   await addNow.getByLabel('Your words, or notes for the AI').fill('A fresh chair is waiting for you.')
-  await addNow.getByLabel('Photo').selectOption({ index: 1 })
+  await addNow.getByLabel('Photo or video').selectOption({ index: 1 })
   await addNow.getByRole('button', { name: 'Add draft' }).click()
   await expect(page.getByRole('status')).toContainText('Draft added')
   await page.getByRole('button', { name: 'Publish now' }).click()

@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { MetaError, type MetaClient, type MetaErrorKind } from './client'
 
-type FakePost = { id: string; pageId: string; message: string; createdAt: string; photo: boolean }
+type FakePost = { id: string; pageId: string; message: string; createdAt: string; photo: boolean; video?: boolean }
 type State = {
   posts: FakePost[]
   revoked: string[]
@@ -77,6 +77,12 @@ export function fakeMeta(file?: string, clock: () => Date = () => new Date()): F
       ]),
     publishText: async (pageId, _token, message) => run('publishText', (s) => publish(s, pageId, message, false)),
     publishPhoto: async (pageId, _token, message) => run('publishPhoto', (s) => publish(s, pageId, message, true)),
+    publishVideo: async (pageId, _token, message) =>
+      run('publishVideo', (s) => {
+        const id = `video-${++s.counter}`
+        s.posts.push({ id, pageId, message, photo: false, video: true, createdAt: clock().toISOString() })
+        return { postId: id }
+      }),
     editPost: async (postId, _token, message) =>
       run('editPost', (s) => {
         const post = s.posts.find((p) => p.id === postId)

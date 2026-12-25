@@ -3,8 +3,8 @@ import sharp from 'sharp'
 import { z } from 'zod'
 import { WriterError, type Writer } from './writer'
 
-/** Tried in this order: a busy or rate-limited model hands over to the next. */
-export const MODELS = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite']
+/** Tried in this order, lightest first: a busy or rate-limited model hands over to the next. */
+export const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash']
 const BUSY = [429, 500, 503, 504]
 
 const DATA_RULE =
@@ -83,9 +83,11 @@ export function geminiWriter(apiKey: string, client = defaultClient(apiKey)): Wr
     let response
     let used = ''
     for (const model of MODELS) {
+      const started = Date.now()
       try {
         response = await client.models.generateContent({ model, contents: [{ role: 'user', parts }], config })
         used = model
+        console.log(`AI answered: ${model} in ${((Date.now() - started) / 1000).toFixed(1)} s.`)
         break
       } catch (error) {
         console.error(explain(error, model))

@@ -18,7 +18,7 @@ describe('Gemini writer', () => {
     const seen: Params[] = []
     const result = await writer(answer('{"message":" Hi "}'), seen).write(request)
     expect(result.message).toBe('Hi')
-    expect(seen[0].model).toBe('gemini-3.8-flash')
+    expect(seen[0].model).toBe('gemini-3.5-flash-lite')
     expect(seen[0].config).toMatchObject({ responseMimeType: 'application/json' })
     expect(seen[0].config.responseJsonSchema).toMatchObject({ type: 'object', required: ['message'] })
     expect(seen[0].config).not.toHaveProperty('tools')
@@ -58,14 +58,14 @@ describe('when a model is too busy', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const { asked, writer } = chain(busy(status), answer('{"message":"Hi"}'))
     expect((await writer.write(request)).message).toBe('Hi')
-    expect(asked).toEqual(['gemini-3.8-flash', 'gemini-3.6-flash'])
+    expect(asked).toEqual(['gemini-3.5-flash-lite', 'gemini-3.6-flash'])
   })
 
   test('gives up after the last model', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const { asked, writer } = chain(busy(503), busy(503), busy(503))
     await expect(writer.write(request)).rejects.toMatchObject({ reason: 'unavailable' })
-    expect(asked).toEqual(['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'])
+    expect(asked).toEqual(['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash'])
   })
 
   test('does not try another model for a rejected key', async () => {
@@ -86,9 +86,16 @@ describe('when an answer cannot be used', () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {})
     await expect(writer(response).write(request)).rejects.toThrow()
     const line = log.mock.calls.flat().join(' ')
-    expect(line).toContain('gemini-3.8-flash')
+    expect(line).toContain('gemini-3.5-flash-lite')
     expect(line).toContain(why)
     expect(line).not.toContain('SECRET')
     log.mockRestore()
   })
+})
+
+test('logs which model answered and how long it took, and nothing it said', async () => {
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+  await writer(answer('{"message":"SECRET TEXT"}')).write(request)
+  expect(log.mock.calls.flat().join(' ')).toMatch(/^AI answered: gemini-3\.5-flash-lite in \d+\.\d s\.$/)
+  log.mockRestore()
 })

@@ -273,7 +273,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
           <label>Your words, or notes for the AI<textarea name="message" rows={3} maxLength={2000} placeholder="Leave empty and the AI writes about the photo you choose." /></label>
           <label>
             Photo or video
-            <select name="photoId" defaultValue="">
+            <select name="photoId" key={photos[0]?.id ?? ''} defaultValue={photos[0]?.id ?? ''}>
               <option value="">None</option>
               {photos.map((p, i) => (
                 <option key={p.id} value={p.id}>{p.kind === 'video' ? 'Video' : 'Photo'} {photos.length - i}, added {when.format(p.createdAt)}</option>

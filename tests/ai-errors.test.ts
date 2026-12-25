@@ -18,7 +18,7 @@ describe('when the AI request fails', () => {
   it.each([
     [400, 'API key not valid. Please pass a valid API key.', 'GEMINI_API_KEY'],
     [403, 'PERMISSION_DENIED', 'not allowed'],
-    [404, 'models/x is not found', 'gemini-3.8-flash'],
+    [404, 'models/x is not found', 'gemini-3.5-flash-lite'],
     [429, 'RESOURCE_EXHAUSTED', 'limit'],
     [503, 'UNAVAILABLE', 'try again'],
   ])('explains a %i', async (status, message, hint) => {

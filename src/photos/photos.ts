@@ -3,7 +3,7 @@ import { and, count, desc, eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { audit } from '@/db/audit'
 import type { Db } from '@/db/client'
-import { photos } from '@/db/schema'
+import { photos, posts } from '@/db/schema'
 import { withTenant, type TenantContext } from '@/db/tenant'
 import { processImage } from './process'
 import type { PhotoStorage } from './storage'
@@ -72,6 +72,11 @@ export async function getPhoto(db: Db, storage: PhotoStorage, ctx: TenantContext
 export async function deletePhoto(db: Db, storage: PhotoStorage, ctx: TenantContext, id: string): Promise<void> {
   if (!z.uuid().safeParse(id).success) return
   const removed = await withTenant(db, ctx, async (tx) => {
+    // The owner approved the post with this photo, so it needs approval again without it.
+    await tx
+      .update(posts)
+      .set({ status: 'PENDING_APPROVAL', approvedAt: null, approvedBy: null })
+      .where(and(eq(posts.businessId, ctx.businessId), eq(posts.photoId, id), eq(posts.status, 'APPROVED')))
     const [row] = await tx
       .delete(photos)
       .where(and(eq(photos.id, id), eq(photos.businessId, ctx.businessId)))

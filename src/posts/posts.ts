@@ -1,0 +1,230 @@
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm'
+import { z } from 'zod'
+import { audit } from '@/db/audit'
+import type { Db } from '@/db/client'
+import { businesses, facts, photos, posts, type Warning } from '@/db/schema'
+import { withTenant, type TenantContext } from '@/db/tenant'
+import { checkPost } from './check'
+
+export type Post = typeof posts.$inferSelect
+export type ApproveResult = 'approved' | 'needs_decision' | 'held' | 'too_late' | 'not_found'
+
+export const LATE_LIMIT_MS = 24 * 3_600_000
+/** States in which the post has not reached Facebook and may still be changed. */
+export const OPEN_STATES = ['DRAFT', 'PENDING_APPROVAL', 'APPROVED', 'HELD', 'FAILED']
+// Warnings that code cannot recompute from the text, so they survive a re-check.
+const KEPT_CODES = ['claim', 'photo']
+
+const validId = (id: string) => z.uuid().safeParse(id).success
+const mine = (ctx: TenantContext, id: string) => and(eq(posts.id, id), eq(posts.businessId, ctx.businessId))
+
+export async function getPost(db: Db, ctx: TenantContext, id: string): Promise<Post | null> {
+  if (!validId(id)) return null
+  const [row] = await withTenant(db, ctx, (tx) => tx.select().from(posts).where(mine(ctx, id)))
+  return row ?? null
+}
+
+export async function listPosts(db: Db, ctx: TenantContext, states: string[], newestFirst = false): Promise<Post[]> {
+  return withTenant(db, ctx, (tx) =>
+    tx
+      .select()
+      .from(posts)
+      .where(and(eq(posts.businessId, ctx.businessId), inArray(posts.status, states)))
+      .orderBy(newestFirst ? desc(posts.scheduledAt) : asc(posts.scheduledAt))
+      .limit(100),
+  )
+}
+
+/** Runs the code check against the facts that will be current at `at`. */
+export async function checkText(db: Db, ctx: TenantContext, message: string, at: Date): Promise<Warning[]> {
+  return withTenant(db, ctx, async (tx) => {
+    const [business] = await tx.select().from(businesses).where(eq(businesses.id, ctx.businessId))
+    const rows = await tx.select().from(facts).where(eq(facts.businessId, ctx.businessId))
+    return checkPost(message, {
+      facts: rows,
+      business: { hours: business.hours, about: `${business.name}. ${business.description} ${business.services}` },
+      timezone: business.timezone,
+      at,
+    })
+  })
+}
+
+const blocked = (warnings: Warning[]) => warnings.some((w) => w.level === 'block')
+
+async function ownPhotoId(db: Db, ctx: TenantContext, photoId: string | null | undefined): Promise<string | null> {
+  if (!photoId || !validId(photoId)) return null
+  const [row] = await withTenant(db, ctx, (tx) =>
+    tx.select({ id: photos.id }).from(photos).where(and(eq(photos.id, photoId), eq(photos.businessId, ctx.businessId))),
+  )
+  return row?.id ?? null
+}
+
+export type NewPost = {
+  source: 'weekly' | 'now'
+  message: string
+  scheduledAt: Date
+  photoId?: string | null
+  weekStart?: string
+  slotKey?: string
+  extraWarnings?: Warning[]
+}
+
+/** Returns the new post, or the one already in that slot. */
+export async function createPost(db: Db, ctx: TenantContext, input: NewPost, now = new Date()): Promise<Post> {
+  const at = input.scheduledAt > now ? input.scheduledAt : now
+  const warnings = [...(await checkText(db, ctx, input.message, at)), ...(input.extraWarnings ?? [])]
+  const photoId = await ownPhotoId(db, ctx, input.photoId)
+  return withTenant(db, ctx, async (tx) => {
+    const [row] = await tx
+      .insert(posts)
+      .values({
+        businessId: ctx.businessId,
+        source: input.source,
+        weekStart: input.weekStart,
+        slotKey: input.slotKey,
+        status: blocked(warnings) ? 'HELD' : 'PENDING_APPROVAL',
+        message: input.message,
+        photoId,
+        scheduledAt: input.scheduledAt,
+        warnings,
+        photoFlag: (input.extraWarnings ?? []).some((w) => w.code === 'photo'),
+      })
+      .onConflictDoNothing()
+      .returning()
+    if (row) {
+      await audit(tx, { ...ctx, action: 'post.created', targetId: row.id })
+      return row
+    }
+    const [existing] = await tx
+      .select()
+      .from(posts)
+      .where(and(eq(posts.businessId, ctx.businessId), eq(posts.slotKey, input.slotKey!)))
+    return existing
+  })
+}
+
+async function recheck(db: Db, ctx: TenantContext, post: Post, now: Date): Promise<Warning[]> {
+  const at = post.scheduledAt > now ? post.scheduledAt : now
+  return [...(await checkText(db, ctx, post.message, at)), ...post.warnings.filter((w) => KEPT_CODES.includes(w.code))]
+}
+
+export async function approvePost(
+  db: Db,
+  ctx: TenantContext,
+  id: string,
+  options: { acknowledged?: boolean },
+  now = new Date(),
+): Promise<ApproveResult> {
+  const post = await getPost(db, ctx, id)
+  if (!post || !['PENDING_APPROVAL', 'HELD', 'FAILED'].includes(post.status)) return 'not_found'
+  const retry = post.status === 'FAILED'
+  if (!retry && post.scheduledAt.getTime() < now.getTime() - LATE_LIMIT_MS) return 'too_late'
+
+  const warnings = await recheck(db, ctx, post, now)
+  const result: ApproveResult = blocked(warnings)
+    ? 'held'
+    : warnings.length > 0 && !options.acknowledged
+      ? 'needs_decision'
+      : 'approved'
+
+  await withTenant(db, ctx, async (tx) => {
+    await tx
+      .update(posts)
+      .set({
+        warnings,
+        status: result === 'held' ? 'HELD' : result === 'approved' ? 'APPROVED' : 'PENDING_APPROVAL',
+        ...(result === 'approved' && {
+          approvedAt: now,
+          approvedBy: ctx.userId,
+          attempts: 0,
+          error: null,
+          // A retry goes out now rather than at a time that has passed.
+          scheduledAt: retry && post.scheduledAt < now ? now : post.scheduledAt,
+        }),
+      })
+      // Only if nothing changed it in the meantime.
+      .where(and(mine(ctx, id), eq(posts.status, post.status), eq(posts.message, post.message)))
+    if (result === 'approved') await audit(tx, { ...ctx, action: 'post.approved', targetId: id })
+  })
+  return result
+}
+
+/** Approves the drafts that need no decision. Returns how many. */
+export async function approveAll(db: Db, ctx: TenantContext, now = new Date()): Promise<number> {
+  let approved = 0
+  for (const post of await listPosts(db, ctx, ['PENDING_APPROVAL'])) {
+    if (post.warnings.length > 0) continue
+    if ((await approvePost(db, ctx, post.id, {}, now)) === 'approved') approved++
+  }
+  return approved
+}
+
+/** Any change removes the approval. */
+export async function editPost(
+  db: Db,
+  ctx: TenantContext,
+  id: string,
+  change: { message: string; photoId?: string | null },
+  now = new Date(),
+): Promise<boolean> {
+  const post = await getPost(db, ctx, id)
+  if (!post || !OPEN_STATES.includes(post.status)) return false
+  const photoId = change.photoId === undefined ? post.photoId : await ownPhotoId(db, ctx, change.photoId)
+  // The photo warning belongs to the photo, so it goes when the photo does.
+  const photoFlag = post.photoFlag && photoId === post.photoId
+  const at = post.scheduledAt > now ? post.scheduledAt : now
+  const warnings = [
+    ...(await checkText(db, ctx, change.message, at)),
+    ...(photoFlag ? post.warnings.filter((w) => w.code === 'photo') : []),
+  ]
+  return withTenant(db, ctx, async (tx) => {
+    const rows = await tx
+      .update(posts)
+      .set({
+        message: change.message,
+        photoId,
+        photoFlag,
+        warnings,
+        status: blocked(warnings) ? 'HELD' : 'PENDING_APPROVAL',
+        approvedAt: null,
+        approvedBy: null,
+      })
+      .where(and(mine(ctx, id), inArray(posts.status, OPEN_STATES)))
+      .returning({ id: posts.id })
+    if (rows.length) await audit(tx, { ...ctx, action: 'post.edited', targetId: id })
+    return rows.length > 0
+  })
+}
+
+export async function cancelPost(db: Db, ctx: TenantContext, id: string): Promise<boolean> {
+  if (!validId(id)) return false
+  return withTenant(db, ctx, async (tx) => {
+    const rows = await tx
+      .update(posts)
+      .set({ status: 'CANCELLED', approvedAt: null, approvedBy: null })
+      .where(and(mine(ctx, id), inArray(posts.status, OPEN_STATES)))
+      .returning({ id: posts.id })
+    if (rows.length) await audit(tx, { ...ctx, action: 'post.cancelled', targetId: id })
+    return rows.length > 0
+  })
+}
+
+/** Pause or stop: nothing not yet published will go out, and no new drafts are made. */
+export async function stopPosting(db: Db, ctx: TenantContext, now = new Date()): Promise<void> {
+  await withTenant(db, ctx, async (tx) => {
+    await tx.update(businesses).set({ stoppedAt: now }).where(eq(businesses.id, ctx.businessId))
+    await tx
+      .update(posts)
+      // The slot is freed so starting again can fill it.
+      .set({ status: 'CANCELLED', approvedAt: null, approvedBy: null, slotKey: sql`null` })
+      .where(and(eq(posts.businessId, ctx.businessId), inArray(posts.status, OPEN_STATES)))
+    await audit(tx, { ...ctx, action: 'posting.stopped' })
+  })
+}
+
+export async function startPosting(db: Db, ctx: TenantContext): Promise<void> {
+  await withTenant(db, ctx, async (tx) => {
+    await tx.update(businesses).set({ stoppedAt: null }).where(eq(businesses.id, ctx.businessId))
+    await audit(tx, { ...ctx, action: 'posting.started' })
+  })
+}

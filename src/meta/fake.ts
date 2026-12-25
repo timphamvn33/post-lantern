@@ -23,7 +23,7 @@ const empty = (): State => ({ posts: [], revoked: [], subscribed: [], replies: [
  * A stand-in for Facebook, for local use and tests. Nothing leaves this computer.
  * With a file, the web app and the worker see the same pretend Page.
  */
-export function fakeMeta(file?: string): FakeMeta {
+export function fakeMeta(file?: string, clock: () => Date = () => new Date()): FakeMeta {
   let memory = empty()
   const failures: { method: string; kind: MetaErrorKind; applied: boolean }[] = []
 
@@ -55,7 +55,7 @@ export function fakeMeta(file?: string): FakeMeta {
 
   const publish = (state: State, pageId: string, message: string, photo: boolean) => {
     const id = `${pageId}_${++state.counter}`
-    state.posts.push({ id, pageId, message, photo, createdAt: new Date().toISOString() })
+    state.posts.push({ id, pageId, message, photo, createdAt: clock().toISOString() })
     return { postId: id }
   }
 

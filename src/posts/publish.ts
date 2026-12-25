@@ -1,0 +1,202 @@
+import { and, eq, exists, inArray, isNull, lt, lte, ne, sql } from 'drizzle-orm'
+import { audit } from '@/db/audit'
+import type { Db } from '@/db/client'
+import { businesses, photos, posts } from '@/db/schema'
+import { withTenant, type TenantContext } from '@/db/tenant'
+import { MetaError, type MetaClient } from '@/meta/client'
+import { markNeedsReconnect, pageAccess } from '@/meta/connect'
+import type { PhotoStorage } from '@/photos/storage'
+import { checkText, getPost, LATE_LIMIT_MS, listPosts, type Post } from './posts'
+
+export type PublishDeps = { meta: MetaClient; key: Buffer; storage: PhotoStorage }
+export type PublishResult = 'published' | 'skipped' | 'expired' | 'held' | 'no_connection' | 'retry' | 'failed' | 'unknown'
+export type ChangeResult = 'done' | 'not_found' | 'no_connection' | 'held' | 'failed'
+
+const MAX_ATTEMPTS = 5
+const STALE_MS = 10 * 60_000
+const GIVE_UP_MS = 15 * 60_000
+
+const mine = (ctx: TenantContext, id: string) => and(eq(posts.id, id), eq(posts.businessId, ctx.businessId))
+
+async function set(db: Db, ctx: TenantContext, id: string, values: Partial<Post>, action?: string): Promise<void> {
+  await withTenant(db, ctx, async (tx) => {
+    await tx.update(posts).set(values).where(mine(ctx, id))
+    if (action) await audit(tx, { ...ctx, action, targetId: id })
+  })
+}
+
+async function photoData(db: Db, storage: PhotoStorage, ctx: TenantContext, photoId: string): Promise<Buffer> {
+  const [row] = await withTenant(db, ctx, (tx) =>
+    tx.select({ key: photos.storageKey }).from(photos).where(and(eq(photos.id, photoId), eq(photos.businessId, ctx.businessId))),
+  )
+  return storage.get(row.key)
+}
+
+export async function publishPost(db: Db, deps: PublishDeps, ctx: TenantContext, id: string, now = new Date()): Promise<PublishResult> {
+  const before = await getPost(db, ctx, id)
+  if (!before || before.status !== 'APPROVED') return 'skipped'
+  if (before.scheduledAt.getTime() < now.getTime() - LATE_LIMIT_MS) {
+    await set(db, ctx, id, { status: 'EXPIRED' }, 'post.expired')
+    return 'expired'
+  }
+
+  // Claim it in one statement, so only one caller can send it.
+  const [post] = await withTenant(db, ctx, (tx) =>
+    tx
+      .update(posts)
+      .set({ status: 'PUBLISHING', publishingAt: now, attempts: sql`${posts.attempts} + 1` })
+      .where(
+        and(
+          mine(ctx, id),
+          eq(posts.status, 'APPROVED'),
+          lte(posts.scheduledAt, now),
+          exists(
+            tx.select({ id: businesses.id }).from(businesses).where(and(eq(businesses.id, ctx.businessId), isNull(businesses.stoppedAt))),
+          ),
+        ),
+      )
+      .returning(),
+  )
+  if (!post) return 'skipped'
+
+  // Offers may have ended or been removed since approval.
+  const warnings = await checkText(db, ctx, post.message, now)
+  if (warnings.some((w) => w.level === 'block')) {
+    await set(db, ctx, id, { status: 'HELD', warnings, approvedAt: null, approvedBy: null }, 'post.held')
+    return 'held'
+  }
+
+  const waitForConnection = async () => {
+    await set(db, ctx, id, { status: 'APPROVED', attempts: post.attempts - 1 })
+    return 'no_connection' as const
+  }
+  const page = await pageAccess(db, deps.key, ctx)
+  if (!page) return waitForConnection()
+
+  let postId: string
+  try {
+    const image = post.photoId ? await photoData(db, deps.storage, ctx, post.photoId) : null
+    postId = (
+      image
+        ? await deps.meta.publishPhoto(page.pageId, page.token, post.message, image)
+        : await deps.meta.publishText(page.pageId, page.token, post.message)
+    ).postId
+  } catch (error) {
+    const kind = error instanceof MetaError ? error.kind : 'local'
+    if (kind === 'unknown') {
+      await set(db, ctx, id, { status: 'UNKNOWN', error: 'Facebook did not answer. Checking your Page.' }, 'post.unknown')
+      return 'unknown'
+    }
+    if (kind === 'auth') {
+      await markNeedsReconnect(db, ctx)
+      return waitForConnection()
+    }
+    if (kind === 'rate' && post.attempts < MAX_ATTEMPTS) {
+      await set(db, ctx, id, { status: 'APPROVED' })
+      return 'retry'
+    }
+    const reason =
+      kind === 'local' ? 'The photo could not be read.' : `Facebook refused the post. ${(error as Error).message}`
+    await set(db, ctx, id, { status: 'FAILED', error: reason }, 'post.failed')
+    return 'failed'
+  }
+  await set(db, ctx, id, { status: 'PUBLISHED', remotePostId: postId, publishedAt: now, error: null }, 'post.published')
+  return 'published'
+}
+
+/** Looks on the Page for posts whose outcome we never learned. Never sends anything again. */
+export async function recoverUnknown(db: Db, deps: PublishDeps, ctx: TenantContext, now = new Date()): Promise<void> {
+  await withTenant(db, ctx, (tx) =>
+    tx
+      .update(posts)
+      .set({ status: 'UNKNOWN' })
+      .where(
+        and(
+          eq(posts.businessId, ctx.businessId),
+          eq(posts.status, 'PUBLISHING'),
+          lt(posts.publishingAt, new Date(now.getTime() - STALE_MS)),
+        ),
+      ),
+  )
+  const unknown = await listPosts(db, ctx, ['UNKNOWN'])
+  if (unknown.length === 0) return
+  const page = await pageAccess(db, deps.key, ctx)
+  if (!page) return
+  let remote
+  try {
+    remote = await deps.meta.recentPosts(page.pageId, page.token)
+  } catch (error) {
+    if (error instanceof MetaError) return
+    throw error
+  }
+  for (const post of unknown) {
+    const since = (post.publishingAt ?? now).getTime() - 5 * 60_000
+    const taken = await withTenant(db, ctx, (tx) =>
+      tx.select({ id: posts.remotePostId }).from(posts).where(and(eq(posts.businessId, ctx.businessId), ne(posts.id, post.id))),
+    )
+    const found = remote.find(
+      (r) => r.message.trim() === post.message.trim() && r.createdAt.getTime() >= since && !taken.some((t) => t.id === r.id),
+    )
+    if (found) {
+      await set(db, ctx, post.id, { status: 'PUBLISHED', remotePostId: found.id, publishedAt: found.createdAt, error: null }, 'post.published')
+    } else if ((post.publishingAt?.getTime() ?? 0) < now.getTime() - GIVE_UP_MS) {
+      await set(db, ctx, post.id, { status: 'FAILED', error: 'It is not on your Page. Approve it again to retry.' }, 'post.failed')
+    }
+  }
+}
+
+export async function expirePosts(db: Db, ctx: TenantContext, now = new Date()): Promise<void> {
+  const late = new Date(now.getTime() - LATE_LIMIT_MS)
+  const waiting = inArray(posts.status, ['DRAFT', 'PENDING_APPROVAL', 'HELD'])
+  const own = eq(posts.businessId, ctx.businessId)
+  await withTenant(db, ctx, async (tx) => {
+    // An unapproved weekly draft expires at its time; the owner's own "post now" gets a day.
+    await tx.update(posts).set({ status: 'EXPIRED' }).where(and(own, waiting, eq(posts.source, 'weekly'), lt(posts.scheduledAt, now)))
+    await tx.update(posts).set({ status: 'EXPIRED' }).where(and(own, waiting, lt(posts.scheduledAt, late)))
+    await tx.update(posts).set({ status: 'EXPIRED' }).where(and(own, eq(posts.status, 'APPROVED'), lt(posts.scheduledAt, late)))
+  })
+}
+
+async function published(db: Db, deps: PublishDeps, ctx: TenantContext, id: string) {
+  const post = await getPost(db, ctx, id)
+  if (!post || post.status !== 'PUBLISHED' || !post.remotePostId) return 'not_found' as const
+  const page = await pageAccess(db, deps.key, ctx)
+  return page ? { postId: post.remotePostId, token: page.token } : ('no_connection' as const)
+}
+
+async function onFacebook(db: Db, ctx: TenantContext, call: () => Promise<void>): Promise<'done' | 'failed' | 'no_connection'> {
+  try {
+    await call()
+    return 'done'
+  } catch (error) {
+    if (!(error instanceof MetaError)) throw error
+    if (error.kind !== 'auth') return 'failed'
+    await markNeedsReconnect(db, ctx)
+    return 'no_connection'
+  }
+}
+
+export async function editPublished(
+  db: Db,
+  deps: PublishDeps,
+  ctx: TenantContext,
+  id: string,
+  message: string,
+  now = new Date(),
+): Promise<ChangeResult> {
+  const target = await published(db, deps, ctx, id)
+  if (typeof target === 'string') return target
+  const warnings = await checkText(db, ctx, message, now)
+  if (warnings.some((w) => w.level === 'block')) return 'held'
+  const result = await onFacebook(db, ctx, () => deps.meta.editPost(target.postId, target.token, message))
+  if (result === 'done') await set(db, ctx, id, { message, warnings }, 'post.edited_on_page')
+  return result
+}
+
+export async function removePublished(db: Db, deps: PublishDeps, ctx: TenantContext, id: string): Promise<ChangeResult> {
+  const target = await published(db, deps, ctx, id)
+  if (typeof target === 'string') return target
+  const result = await onFacebook(db, ctx, () => deps.meta.deletePost(target.postId, target.token))
+  if (result === 'done') await set(db, ctx, id, { status: 'CANCELLED' }, 'post.deleted_on_page')
+  return result
+}

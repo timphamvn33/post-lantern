@@ -35,9 +35,19 @@ a { color: var(--accent); text-underline-offset: 0.2em; }
 nav { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; padding-bottom: 0.75rem; border-bottom: 1px solid var(--line); }
 .brand { font-weight: 700; text-transform: uppercase; margin-right: auto; color: var(--accent); }
 nav form { margin: 0; }
-.tabs { order: 3; width: 100%; display: flex; gap: 0.4rem; overflow-x: auto; padding: 0.25rem 0; }
+/* The menu is a panel on the right until the screen is wide enough for one row. */
+.menu {
+  position: fixed; inset: 0 0 0 auto; width: min(18rem, 85vw); height: 100%; max-height: none; margin: 0;
+  padding: 1rem; overflow-y: auto; color: var(--ink); background: var(--card); border: 0; border-left: 1px solid var(--line);
+}
+.menu:popover-open { display: flex; flex-direction: column; gap: 0.75rem; }
+.menu::backdrop { background: rgb(0 0 0 / 0.5); }
+.menu-close { align-self: flex-end; }
+nav .menu-open, nav .menu-close { display: grid; place-items: center; width: 2.75rem; min-height: 2.75rem; padding: 0; }
+nav svg { width: 1.4rem; height: 1.4rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.tabs { display: flex; flex-direction: column; gap: 0.4rem; }
 .tabs a {
-  flex: none; padding: 0.4rem 0.85rem; border: 1px solid var(--line); border-radius: 2rem;
+  display: flex; align-items: center; min-height: 2.75rem; flex: none; padding: 0.4rem 0.85rem; border: 1px solid var(--line); border-radius: 2rem;
   color: var(--muted); background: var(--card); text-decoration: none; font-size: 0.9rem; font-weight: 600;
 }
 .tabs a:hover { color: var(--ink); border-color: var(--accent); }
@@ -84,7 +94,6 @@ fieldset legend { padding: 0 0.4rem; color: var(--accent); }
 img { max-width: 100%; height: auto; border-radius: 0.6rem; border: 1px solid var(--line); }
 ul.grid { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: 0.75rem; }
 ul.grid li { display: flex; flex-direction: column; gap: 0.5rem; }
-@media (min-width: 40rem) { .tabs { flex-wrap: wrap; overflow: visible; } }
 ul.grid img { width: 100%; aspect-ratio: 1; object-fit: cover; }
 .row { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.6rem; align-items: center; }
 
@@ -130,15 +139,17 @@ input[type='file'] { max-width: 100%; }
   ul.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(24rem, 100%), 1fr)); gap: 1rem; align-items: start; }
   ul.cards li.card { margin: 0; }
 }
-@media (min-width: 72rem) {
-  .tabs { order: 0; width: auto; margin-right: auto; }
+@media (min-width: 64rem) {
+  .menu { position: static; display: flex; flex: 1; align-items: center; width: auto; height: auto; padding: 0; overflow: visible; background: none; border: 0; }
+  nav .menu-open, nav .menu-close { display: none; }
+  .tabs { flex-direction: row; flex-wrap: wrap; margin-right: auto; }
+  .tabs a { min-height: 0; }
   .brand { margin-right: 1rem; }
   .hero { max-width: 72rem; }
 }
 
 /* Phones: bigger touch targets and full-width buttons. */
 @media (max-width: 40rem) {
-  .tabs a { display: inline-flex; align-items: center; min-height: 2.75rem; }
   nav button { min-height: 2.75rem; }
   .row > form, .row > button { flex: 1 1 9rem; }
   .row button, main form > button { width: 100%; }
@@ -149,5 +160,7 @@ input[type='file'] { max-width: 100%; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  @media (max-width: 63.99rem) { .menu:popover-open { animation: slide-in 0.2s ease-out; } }
+  @keyframes slide-in { from { transform: translateX(100%); } }
   a, button, input, select, textarea { transition: border-color 0.2s, filter 0.2s; }
 }

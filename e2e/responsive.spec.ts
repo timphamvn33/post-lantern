@@ -37,3 +37,45 @@ test('pages spread out on a big screen and fit a small phone', async ({ page }) 
   }
   expect(problems).toEqual([])
 })
+
+test('on a small screen the menu opens from the right and closes again', async ({ page }) => {
+  const problems = watchForProblems(page)
+  await signIn(page, `menu-${Date.now()}@example.com`)
+  await setUp(page, 'Maple Barbers')
+
+  const open = page.getByRole('button', { name: 'Open menu' })
+  const photos = page.getByRole('link', { name: 'Photos' })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await expect(photos).toBeVisible()
+  await expect(open).toBeHidden()
+
+  await page.setViewportSize({ width: 375, height: 700 })
+  await expect(photos).toBeHidden()
+  await open.click()
+  await expect(photos).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible()
+  await expect.poll(async () => {
+    const box = (await page.locator('#menu').boundingBox())!
+    return box.x > 0 && Math.round(box.x + box.width) === 375
+  }).toBe(true)
+  await shot(page, 'phone-menu')
+
+  await page.getByRole('button', { name: 'Close menu' }).click()
+  await expect(photos).toBeHidden()
+  await open.click()
+  await page.keyboard.press('Escape')
+  await expect(photos).toBeHidden()
+  await open.click()
+  await page.mouse.click(10, 350)
+  await expect(photos).toBeHidden()
+
+  await open.click()
+  await photos.click()
+  await expect(page.getByRole('heading', { name: 'Photos' })).toBeVisible()
+  await expect(photos).toBeHidden()
+  // Choosing the page you are on closes it too.
+  await open.click()
+  await photos.click()
+  await expect(photos).toBeHidden()
+  expect(problems).toEqual([])
+})

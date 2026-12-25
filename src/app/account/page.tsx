@@ -19,6 +19,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
       <Nav />
       <h1>Account and privacy</h1>
       {status && Object.hasOwn(MESSAGES, status) && <p role="status">{MESSAGES[status]}</p>}
+      <div className="panels">
       <section>
         <h2>AI writing</h2>
         <p>{AI_CONSENT_TEXT}</p>
@@ -40,6 +41,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
           <button type="submit">Delete my account</button>
         </form>
       </section>
+      </div>
       <p><Link href="/privacy">Privacy policy</Link> <Link href="/terms">Terms</Link></p>
     </main>
   )

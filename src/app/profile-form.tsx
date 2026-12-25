@@ -32,7 +32,7 @@ export function ProfileForm({ action, initial, consentText }: Props) {
   const error = (name: string) => errors[name] && <p role="alert">{errors[name]}</p>
 
   return (
-    <form action={submit} key={JSON.stringify(v)}>
+    <form action={submit} key={JSON.stringify(v)} className="columns">
       {saved && <p role="status">Saved.</p>}
       <p><label>Business name <input name="name" defaultValue={v.name} required maxLength={80} /></label></p>
       {error('name')}

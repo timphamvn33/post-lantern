@@ -17,9 +17,9 @@ export default async function FactsPage() {
       <h1>Prices, offers and events</h1>
       <p>Posts may only state what you confirm here.</p>
       <FactForm />
-      <ul>
+      <ul className="cards">
         {rows.map((f) => (
-          <li key={f.id}>
+          <li key={f.id} className="card">
             {f.kind}: {f.label}
             {f.amountCents !== null && ` $${(f.amountCents / 100).toFixed(2)}`}
             {f.amountOffCents !== null && ` $${(f.amountOffCents / 100).toFixed(2)} off`}

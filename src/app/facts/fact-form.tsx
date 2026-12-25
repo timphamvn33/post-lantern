@@ -8,7 +8,7 @@ export function FactForm() {
   const [{ values: v, errors }, submit, pending] = useActionState(createFact, initial)
 
   return (
-    <form action={submit} key={JSON.stringify(v)}>
+    <form action={submit} key={JSON.stringify(v)} className="columns">
       {Object.entries(errors).map(([name, message]) => <p key={name} role="alert">{message}</p>)}
       <p>
         <label>Kind{' '}

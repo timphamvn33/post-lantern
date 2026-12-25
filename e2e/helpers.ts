@@ -38,7 +38,7 @@ export async function setUp(page: Page, name: string) {
   await page.getByLabel(/I agree that my business details/).check()
   await page.getByLabel(/My business is not in/).check()
   await page.getByRole('button', { name: 'Save' }).click()
-  await expect(page.getByRole('heading', { name: 'Your business' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Your business', exact: true })).toBeVisible()
 }
 
 export function watchForProblems(page: Page): string[] {

@@ -10,7 +10,7 @@ import { isSameOrigin } from '@/web/origin'
 
 export async function POST(request: NextRequest) {
   const env = getEnv()
-  const back = (status: string) => NextResponse.redirect(new URL(`/photos?status=${status}`, env.APP_URL), 303)
+  const back = (status: string) => NextResponse.redirect(new URL(`/posts?status=${status}`, env.APP_URL), 303)
 
   if (!isSameOrigin(request.headers.get('origin'), env.APP_URL)) return new NextResponse(null, { status: 403 })
   const user = await currentUser()

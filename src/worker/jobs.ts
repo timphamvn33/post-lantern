@@ -60,7 +60,7 @@ async function weekly(db: Db, deps: JobDeps, { ctx, email }: Owner, now: Date): 
   // Thursday onwards: ask what is new, so it can be in next week's drafts.
   if (weekday === 4 || weekday === 5) {
     await once(db, ctx, 'check_in', nextMonday, () =>
-      mail('Anything new next week?', `Add any events, offers or photos and they will be in next week's drafts:\n${deps.appUrl}/facts\n\nNothing new is fine.`),
+      mail('Anything new next week?', `Add any new photos and they can be in next week's drafts:\n${deps.appUrl}/posts\n\nNothing new is fine.`),
     )
   }
 

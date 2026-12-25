@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { setUp, signIn, watchForProblems } from './helpers'
 
-const PAGES = ['/posts', '/inbox', '/connect', '/facts', '/photos', '/billing', '/account']
+const PAGES = ['/posts', '/inbox', '/connect', '/billing', '/account']
 const sideways = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
 const shot = async (page: Page, name: string) => {
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}.png`, fullPage: true })
@@ -11,10 +11,6 @@ test('pages spread out on a big screen and fit a small phone', async ({ page }) 
   const problems = watchForProblems(page)
   await signIn(page, `wide-${Date.now()}@example.com`)
   await setUp(page, 'Maple Barbers and Family Grooming')
-  await page.goto('/facts')
-  await page.getByLabel('Name').fill('A very long offer name for the whole family on weekends')
-  await page.getByLabel('Price in dollars').fill('25')
-  await page.getByRole('button', { name: 'Add' }).click()
   await page.goto('/posts')
   await page.getByRole('button', { name: 'Draft the coming week' }).click()
   await expect(page.getByRole('status')).toHaveText('New drafts are ready.')
@@ -44,15 +40,15 @@ test('on a small screen the menu opens from the right and closes again', async (
   await setUp(page, 'Maple Barbers')
 
   const open = page.getByRole('button', { name: 'Open menu' })
-  const photos = page.getByRole('link', { name: 'Photos' })
+  const billing = page.getByRole('link', { name: 'Billing' })
   await page.setViewportSize({ width: 1440, height: 900 })
-  await expect(photos).toBeVisible()
+  await expect(billing).toBeVisible()
   await expect(open).toBeHidden()
 
   await page.setViewportSize({ width: 375, height: 700 })
-  await expect(photos).toBeHidden()
+  await expect(billing).toBeHidden()
   await open.click()
-  await expect(photos).toBeVisible()
+  await expect(billing).toBeVisible()
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible()
   await expect.poll(async () => {
     const box = (await page.locator('#menu').boundingBox())!
@@ -61,21 +57,21 @@ test('on a small screen the menu opens from the right and closes again', async (
   await shot(page, 'phone-menu')
 
   await page.getByRole('button', { name: 'Close menu' }).click()
-  await expect(photos).toBeHidden()
+  await expect(billing).toBeHidden()
   await open.click()
   await page.keyboard.press('Escape')
-  await expect(photos).toBeHidden()
+  await expect(billing).toBeHidden()
   await open.click()
   await page.mouse.click(10, 350)
-  await expect(photos).toBeHidden()
+  await expect(billing).toBeHidden()
 
   await open.click()
-  await photos.click()
-  await expect(page.getByRole('heading', { name: 'Photos' })).toBeVisible()
-  await expect(photos).toBeHidden()
+  await billing.click()
+  await expect(page.getByRole('heading', { name: 'Billing' })).toBeVisible()
+  await expect(billing).toBeHidden()
   // Choosing the page you are on closes it too.
   await open.click()
-  await photos.click()
-  await expect(photos).toBeHidden()
+  await billing.click()
+  await expect(billing).toBeHidden()
   expect(problems).toEqual([])
 })

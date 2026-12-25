@@ -7,6 +7,7 @@ import { MetaError, type MetaClient } from '@/meta/client'
 import { markNeedsReconnect, pageAccess } from '@/meta/connect'
 import type { PhotoStorage } from '@/photos/storage'
 import { approvePost, checkText, getPost, LATE_LIMIT_MS, listPosts, type Post } from './posts'
+import type { Warning } from '@/db/schema'
 
 export type PublishDeps = { meta: MetaClient; key: Buffer; storage: PhotoStorage }
 export type PublishResult = 'published' | 'skipped' | 'expired' | 'held' | 'no_connection' | 'retry' | 'failed' | 'unknown'
@@ -62,7 +63,8 @@ export async function publishPost(db: Db, deps: PublishDeps, ctx: TenantContext,
 
   // Offers may have ended or been removed since approval.
   const warnings = await checkText(db, ctx, post.message, now)
-  if (warnings.some((w) => w.level === 'block')) {
+  const unseen = (w: Warning) => !post.warnings.some((seen) => seen.code === w.code && seen.text === w.text)
+  if (warnings.some((w) => w.level === 'block' || unseen(w))) {
     const held = { status: 'HELD', warnings, approvedAt: null, approvedBy: null, source: 'now', scheduledAt: now }
     await set(db, ctx, id, held, 'post.held')
     return 'held'

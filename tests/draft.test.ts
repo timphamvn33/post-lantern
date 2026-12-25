@@ -89,7 +89,7 @@ describe('drafting a week', () => {
     expect(seen).toEqual([['Manicure'], ['Manicure'], ['Manicure']])
   })
 
-  test('an invented price is held, and an unmatched claim or a face is flagged', async () => {
+  test('an invented price, an unmatched claim and a face are all flagged', async () => {
     await addPhoto(db, storage, a, { data: await jpeg('#111'), rightsConfirmed: true })
     await draft({
       ...writer,
@@ -97,7 +97,8 @@ describe('drafting a week', () => {
       review: async () => ({ claims: [{ quote: 'award winning', factNumber: null, support: 'none' }], faces: true, children: false }),
     })
     const [first] = await drafts()
-    expect(first.status).toBe('HELD')
+    expect(first.status).toBe('PENDING_APPROVAL')
+    expect(first.warnings.every((w) => w.level === 'warn')).toBe(true)
     expect(first.warnings.map((w) => w.code).sort()).toEqual(['claim', 'photo', 'price'])
   })
 
@@ -111,7 +112,7 @@ describe('drafting a week', () => {
 describe('one post', () => {
   test('the owner writes it, and the same checks apply', async () => {
     const post = await writeNow(db, { writer, storage }, a, { text: 'Closing early, sale $5!', useAi: false }, now)
-    expect(post.ok && post.post.status).toBe('HELD')
+    expect(post.ok && post.post.warnings.some((w) => w.code === 'price' && w.level === 'warn')).toBe(true)
   })
   test('rewriting removes approval and writes new text', async () => {
     const post = await writeNow(db, { writer, storage }, a, { text: 'First words.', useAi: false }, now)

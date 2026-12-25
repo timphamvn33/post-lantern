@@ -16,9 +16,8 @@ test('connect, draft, approve, publish, reply, and delete the account', async ({
   await signIn(page, email)
   await setUp(page, 'Maple Barbers')
 
-  await page.getByRole('link', { name: 'Photos' }).click()
   const jpeg = await sharp({ create: { width: 300, height: 200, channels: 3, background: '#358' } }).jpeg().toBuffer()
-  await page.getByLabel('Photo', { exact: true }).setInputFiles({ name: 'shop.jpg', mimeType: 'image/jpeg', buffer: jpeg })
+  await page.getByLabel('Add a photo').setInputFiles({ name: 'shop.jpg', mimeType: 'image/jpeg', buffer: jpeg })
   await page.getByLabel(/I have the right/).check()
   await page.getByRole('button', { name: 'Upload' }).click()
   await expect(page.getByRole('status')).toHaveText('Photo added.')
@@ -50,11 +49,14 @@ test('connect, draft, approve, publish, reply, and delete the account', async ({
   await expect(page.getByRole('status')).toHaveText('Deleted from your Page.')
   expect((await fakePage()).posts).toHaveLength(0)
 
-  // Stage 3: an unconfirmed price is held; drafts for the week wait for approval.
+  // Stage 3: an unconfirmed price is flagged for the owner; drafts for the week wait for approval.
   await addNow.getByLabel('Your words, or notes for the AI').fill('Haircuts only $9!')
   await addNow.getByRole('button', { name: 'Add draft' }).click()
-  await expect(page.getByText('Held: "$9"')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Publish now' })).toHaveCount(0)
+  await expect(page.getByText('Check this before you approve: "$9"')).toBeVisible()
+  // Without the tick it is not published.
+  await page.getByRole('button', { name: 'Publish now' }).click()
+  await expect(page.getByRole('status')).toHaveText('Read the warnings, then tick the box to approve.')
+  expect((await fakePage()).posts).toHaveLength(0)
   await page.getByRole('button', { name: 'Remove' }).click()
 
   await page.getByRole('button', { name: 'Draft the coming week' }).click()

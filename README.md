@@ -42,7 +42,7 @@ pnpm dev          # the website and the background worker
 Open http://localhost:3000 and sign in with any email address. In practice mode no email is sent: the
 sign-in page opens straight away (the link is also printed in the terminal). Click **Sign in**.
 
-To try the whole flow: set up a business, add a price or offer, upload a photo, open **Facebook Page**
+To try the whole flow: set up a business, upload a photo on **Posts**, open **Facebook Page**
 and connect the pretend Page, then use **Posts**.
 
 Your photos are kept in `%USERPROFILE%\.fb-autopilot\data`. The pretend Page is the file

@@ -42,17 +42,26 @@ export async function listPosts(db: Db, ctx: TenantContext, states: string[], ne
   )
 }
 
+/** Findings that still hold a post: it cannot be published as it is. */
+const UNFIT = ['empty', 'length']
+
 /** Runs the code check against the facts that will be current at `at`. */
 export async function checkText(db: Db, ctx: TenantContext, message: string, at: Date): Promise<Warning[]> {
   return withTenant(db, ctx, async (tx) => {
     const [business] = await tx.select().from(businesses).where(eq(businesses.id, ctx.businessId))
     const rows = await tx.select().from(facts).where(eq(facts.businessId, ctx.businessId))
-    return checkPost(message, {
+    const found = checkPost(message, {
       facts: rows,
       business: { hours: business.hours, about: `${business.name}. ${business.description} ${business.services}` },
       timezone: business.timezone,
       at,
     })
+    // There is no page for confirming prices and offers at present, so the owner decides.
+    return found.map((w) =>
+      w.level === 'warn' || UNFIT.includes(w.code)
+        ? w
+        : { level: 'warn' as const, code: w.code, text: `Check this before you approve: ${w.text.match(/"[^"]*"/)?.[0] ?? w.text}` },
+    )
   })
 }
 

@@ -1,5 +1,6 @@
 'use server'
 
+import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { getWriter } from '@/ai'
 import { billing, getSubscription, planAllows, PLANS, type PlanId } from '@/billing/billing'
@@ -7,6 +8,7 @@ import { getDb } from '@/db/client'
 import { getEnv } from '@/env'
 import { todayIn } from '@/facts/money'
 import type { TenantContext } from '@/db/tenant'
+import { deletePhoto } from '@/photos/photos'
 import { localStorage } from '@/photos/storage'
 import { getProfile, updateSchedule } from '@/business/profile'
 import { draftSlots, rewritePost, writeNow } from '@/posts/draft'
@@ -23,6 +25,12 @@ const message = (form: FormData) => field(form, 'message').replaceAll('\r\n', '\
 const decision = (form: FormData) => ({ acknowledged: form.get('acknowledged') === 'on', version: field(form, 'version') })
 const planMissing = async (ctx: TenantContext) => billing() !== null && !(await planAllows(getDb(), ctx))
 const done = (status: string): never => redirect(`/posts?status=${status}`)
+
+export async function removePhoto(form: FormData) {
+  const ctx = await requireBusiness()
+  await deletePhoto(getDb(), storage(), ctx, field(form, 'id'))
+  revalidatePath('/posts')
+}
 
 export async function saveSchedule(form: FormData) {
   const ctx = await requireBusiness()

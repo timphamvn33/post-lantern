@@ -58,11 +58,21 @@ describe('approval', () => {
     expect(meta.state.posts).toHaveLength(0)
   })
 
-  test('an unconfirmed claim is held and cannot be approved', async () => {
+  // There is no page for confirming prices, so the owner has to be able to stand behind one.
+  test('an unconfirmed price waits for the owner to say they checked it', async () => {
     const post = await make('Gel manicures are $30.')
+    expect(await status(post.id)).toBe('PENDING_APPROVAL')
+    expect((await getPost(db, a, post.id))!.warnings).toMatchObject([{ level: 'warn', code: 'price' }])
+    expect(await approvePost(db, a, post.id, {}, now)).toBe('needs_decision')
+    expect(await publish(post.id)).toBe('skipped')
+    expect(await approvePost(db, a, post.id, { acknowledged: true }, now)).toBe('approved')
+    expect(await publish(post.id)).toBe('published')
+  })
+
+  test('a post with no text is still held', async () => {
+    const post = await make('   ')
     expect(await status(post.id)).toBe('HELD')
     expect(await approvePost(db, a, post.id, { acknowledged: true }, now)).toBe('held')
-    expect(await publish(post.id)).toBe('skipped')
   })
 
   test('a warned post needs its own decision, and approve all leaves it', async () => {
@@ -225,7 +235,7 @@ describe('pause, expiry and published posts', () => {
     await publish(post.id)
     expect(await editPublished(db, deps, a, post.id, 'Updated words.', now)).toBe('done')
     expect(meta.state.posts[0].message).toBe('Updated words.')
-    expect(await editPublished(db, deps, a, post.id, 'Now only $1!', now)).toBe('held')
+    expect(await editPublished(db, deps, a, post.id, '   ', now)).toBe('held')
     expect(await removePublished(db, deps, b, post.id)).toBe('not_found')
     expect(await removePublished(db, deps, a, post.id)).toBe('done')
     expect(meta.state.posts).toHaveLength(0)
@@ -233,11 +243,11 @@ describe('pause, expiry and published posts', () => {
 })
 
 describe('publish now and the facts shown', () => {
-  test('approves and sends a later post at once, but never a held one', async () => {
+  test('approves and sends a later post at once, but not one still to be checked', async () => {
     const post = await make(undefined, { scheduledAt: later(HOUR) })
     expect(await publishNow(db, deps, a, post.id, {}, now)).toBe('published')
-    const held = await make('Only $1 today.')
-    expect(await publishNow(db, deps, a, held.id, {}, now)).toBe('held')
+    const priced = await make('Only $1 today.')
+    expect(await publishNow(db, deps, a, priced.id, {}, now)).toBe('needs_decision')
     expect(meta.state.posts).toHaveLength(1)
   })
   test('shows the facts a draft relies on', () => {

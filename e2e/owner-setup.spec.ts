@@ -34,28 +34,10 @@ test('an owner sets up a business, and another cannot see its photo', async ({ p
   await schedule.getByRole('button', { name: 'Save schedule' }).click()
   await expect(page.getByRole('status')).toHaveText('Choose at least one posting day.')
 
-  await page.getByRole('link', { name: 'Prices and offers' }).click()
-  await page.getByLabel('Kind').selectOption('discount')
-  await page.getByLabel('Name').fill('New year offer')
-  await page.getByLabel('Price in dollars').fill('35-40')
-  await page.getByLabel('Ends').fill('2099-01-31')
-  await page.getByRole('button', { name: 'Add' }).click()
-  await expect(page.getByRole('alert').filter({ hasText: 'Enter one price' })).toBeVisible()
-  await page.getByLabel('Price in dollars').fill('')
-  await page.getByLabel('Percent off').fill('10')
-  await page.getByRole('button', { name: 'Add' }).click()
-  await expect(page.getByRole('listitem')).toContainText('New year offer 10% off until 2099-01-31')
-
-  await page.getByLabel('Kind').selectOption('discount')
-  await page.getByLabel('Name').fill('Gel manicure')
-  await page.getByLabel('Dollars off').fill('10')
-  await page.getByLabel('Ends').fill('2099-01-31')
-  await page.getByRole('button', { name: 'Add' }).click()
-  await expect(page.getByRole('listitem').filter({ hasText: 'Gel manicure' })).toContainText('$10.00 off')
-
-  await page.getByRole('link', { name: 'Photos' }).click()
+  // Photos live on the Posts page; prices and offers have no page for now.
+  for (const gone of ['Photos', 'Prices and offers']) await expect(page.getByRole('link', { name: gone })).toHaveCount(0)
   const jpeg = await sharp({ create: { width: 300, height: 200, channels: 3, background: '#c33' } }).jpeg().toBuffer()
-  await page.getByLabel('Photo', { exact: true }).setInputFiles({ name: 'nails.jpg', mimeType: 'image/jpeg', buffer: jpeg })
+  await page.getByLabel('Add a photo').setInputFiles({ name: 'nails.jpg', mimeType: 'image/jpeg', buffer: jpeg })
   await page.getByLabel(/I have the right/).check()
   await page.getByRole('button', { name: 'Upload' }).click()
   await expect(page.getByRole('status')).toHaveText('Photo added.')
@@ -70,8 +52,7 @@ test('an owner sets up a business, and another cannot see its photo', async ({ p
   await signIn(otherPage, `other-${run}@example.com`)
   await setUp(otherPage, 'Other Salon')
   expect((await otherPage.request.get(photoUrl)).status()).toBe(404)
-  await otherPage.goto('/facts')
-  await expect(otherPage.getByRole('listitem')).toHaveCount(0)
+  await expect(otherPage.getByRole('img', { name: 'Uploaded photo' })).toHaveCount(0)
   const forged = await otherPage.request.post('/api/photos', {
     headers: { origin: 'https://evil.example' },
     multipart: { rights: 'on' },
@@ -81,7 +62,7 @@ test('an owner sets up a business, and another cannot see its photo', async ({ p
 
   await page.getByRole('button', { name: 'Sign out' }).click()
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
-  await page.goto('/photos')
+  await page.goto('/posts')
   await expect(page).toHaveURL(/\/signin$/)
 
   expect(problems).toEqual([])

@@ -3,15 +3,13 @@ import { getProfile } from '@/business/profile'
 import { DAY_NAMES, TONES, US_TIMEZONES } from '@/business/options'
 import { getDb } from '@/db/client'
 import { getEnv } from '@/env'
-import { listFacts } from '@/facts/facts'
 import { getConnection } from '@/meta/connect'
 import { listPhotos } from '@/photos/photos'
-import { usedFacts } from '@/posts/check'
 import { listPosts, postVersion, type Post } from '@/posts/posts'
 import { requireBusiness } from '@/web/current-user'
 import { Nav } from '../nav'
 import {
-  approve, saveSchedule, approveClean, cancel, changeOnPage, createNow, deleteOnPage, draftWeekNow, rewrite, save, sendNow, startAgain, stopAll,
+  approve, removePhoto, saveSchedule, approveClean, cancel, changeOnPage, createNow, deleteOnPage, draftWeekNow, rewrite, save, sendNow, startAgain, stopAll,
 } from './actions'
 
 const MESSAGES: Record<string, string> = {
@@ -20,7 +18,14 @@ const MESSAGES: Record<string, string> = {
   nothing_to_draft: 'There is nothing new to draft for the coming week.',
   approved: 'Approved.',
   needs_decision: 'Read the warnings, then tick the box to approve.',
-  held: 'This post says something we cannot match to your prices and offers. Change the words, or add it under Prices and offers.',
+  held: 'This post has no text or is too long. Change the words.',
+  added: 'Photo added.',
+  rights: 'Confirm that you have the right to use this photo.',
+  limit: 'You have 200 photos, the most allowed. Delete some first.',
+  too_large: 'That photo is too large. Use one under 10 MB.',
+  unsupported: 'Use a JPEG, PNG or WebP photo.',
+  heic: 'iPhone HEIC photos are not supported yet. On your iPhone choose Settings, Camera, Formats, Most Compatible, or send a JPEG.',
+  rate_limited: 'Too many uploads. Try again in an hour.',
   too_late: 'Its time has passed.',
   saved: 'Saved. It needs approval again.',
   cancelled: 'Removed.',
@@ -56,10 +61,9 @@ const STATES: Record<string, string> = {
 export default async function PostsPage({ searchParams }: { searchParams: Promise<{ status?: string }> }) {
   const ctx = await requireBusiness()
   const db = getDb()
-  const [profile, connection, facts, photos, waiting, scheduled, problems, published] = await Promise.all([
+  const [profile, connection, photos, waiting, scheduled, problems, published] = await Promise.all([
     getProfile(db, ctx),
     getConnection(db, ctx),
-    listFacts(db, ctx),
     listPhotos(db, ctx),
     listPosts(db, ctx, WAITING),
     listPosts(db, ctx, ['APPROVED', 'PUBLISHING']),
@@ -68,6 +72,8 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
   ])
   const expired = await listPosts(db, ctx, ['EXPIRED'], true)
   const { status } = await searchParams
+  const inUse = [...waiting, ...scheduled, ...published]
+  const unused = photos.filter((p) => !inUse.some((post) => post.photoId === p.id)).length
   const when = new Intl.DateTimeFormat('en-US', {
     timeZone: profile!.timezone, weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit',
   })
@@ -87,7 +93,6 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
   const id = (post: Post) => <input type="hidden" name="id" value={post.id} />
 
   const editor = (post: Post) => {
-    const relies = usedFacts(post.message, facts)
     return (
       <li key={post.id} className="card">
         {head(post)}
@@ -97,7 +102,6 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
           <label>Text<textarea name="message" defaultValue={post.message} rows={4} maxLength={2000} key={post.message} /></label>
           <button type="submit">Save changes</button>
         </form>
-        {relies.length > 0 && <p className="note">Uses: {relies.map((f) => f.label).join(', ')}</p>}
         {post.error && <p role="alert">{post.error}</p>}
         {post.warnings.length > 0 && (
           <ul className="warnings">
@@ -183,6 +187,34 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
           </div>
           <button type="submit">Save schedule</button>
         </form>
+      </section>
+
+      <section>
+        <h2>Photos</h2>
+        {unused < profile!.postingDays.length && (
+          <p>{unused === 0 ? 'No unused photos are left.' : `Only ${unused} unused photo(s) left.`} Add more for next week.</p>
+        )}
+        <form action="/api/photos" method="post" encType="multipart/form-data">
+          <label>Add a photo <input type="file" name="photo" accept="image/jpeg,image/png,image/webp" required /></label>
+          <label>
+            <input type="checkbox" name="rights" required /> I have the right to use this photo, and permission from
+            anyone who can be recognised in it.
+          </label>
+          <button type="submit">Upload</button>
+        </form>
+        <ul className="grid">
+          {photos.map((p) => (
+            <li key={p.id}>
+              {/* Private route: the image optimiser would fetch it without the session. */}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={`/api/photos/${p.id}`} alt="Uploaded photo" width={200} />
+              <form action={removePhoto}>
+                <input type="hidden" name="id" value={p.id} />
+                <button type="submit" className="quiet">Delete</button>
+              </form>
+            </li>
+          ))}
+        </ul>
       </section>
 
       <section>

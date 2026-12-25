@@ -7,8 +7,6 @@ export function Nav() {
     ['/posts', 'Posts'],
     ...(getEnv().META_INBOX ? [['/inbox', 'Inbox'] as [string, string]] : []),
     ['/connect', 'Facebook Page'],
-    ['/facts', 'Prices and offers'],
-    ['/photos', 'Photos'],
     ['/billing', 'Billing'],
     ['/account', 'Account'],
   ]

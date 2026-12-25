@@ -25,7 +25,8 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   const theme = saved === 'light' || saved === 'dark' ? saved : undefined
   return (
     <html lang="en" data-theme={theme} className={`${display.variable} ${body.variable}`}>
-      <body>
+      {/* Extensions such as Grammarly add attributes here before React starts. */}
+      <body suppressHydrationWarning>
         <ThemeToggle />
         {children}
       </body>

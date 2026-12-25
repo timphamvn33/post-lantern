@@ -83,3 +83,17 @@ test('profile can be updated, but not into a restricted trade', async () => {
   expect((await getProfile(db, ctx))!.hours).toBe('Mon-Sat 9-7')
   expect(await updateProfile(db, ctx, { ...profile, services: 'cbd oils' })).toMatchObject({ ok: false })
 })
+
+test.each([
+  { description: 'Collision repair, we work with all insurance companies' },
+  { services: 'Medical-grade facials' },
+  { description: 'Loan cars while we fix yours' },
+  { services: 'All our lotions are free of CBD' },
+])('an ordinary business is not refused: %o', async (over) => {
+  expect(await create(over)).toMatchObject({ ok: true })
+})
+
+test('a refusal names the word and where it is', async () => {
+  const result = await create({ services: 'payday loans' })
+  expect(result.ok === false && result.errors.type).toContain('"payday loans" in Services')
+})

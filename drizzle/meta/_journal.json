@@ -15,6 +15,13 @@
       "when": 1798170720657,
       "tag": "0001_tenant_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798172645038,
+      "tag": "0002_sad_warbird",
+      "breakpoints": true
     }
   ]
 }

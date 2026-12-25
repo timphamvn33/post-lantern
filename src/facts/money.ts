@@ -17,12 +17,19 @@ export function todayIn(timezone: string, now: Date): string {
   }).format(now)
 }
 
-/** Both end dates are inclusive. */
+/**
+ * Whether a post may state the fact today. End dates are inclusive.
+ * An event is announced ahead of time and is over after its last day.
+ */
 export function isActive(
-  fact: { startsOn: string | null; endsOn: string | null },
+  fact: { kind: string; startsOn: string | null; endsOn: string | null },
   timezone: string,
   now: Date,
 ): boolean {
   const today = todayIn(timezone, now)
+  if (fact.kind === 'event') {
+    const last = fact.endsOn ?? fact.startsOn
+    return !last || last >= today
+  }
   return (!fact.startsOn || fact.startsOn <= today) && (!fact.endsOn || fact.endsOn >= today)
 }

@@ -2,7 +2,7 @@ import { mkdtemp, readdir, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { beforeEach, expect, test } from 'vitest'
-import { consumeLogin, requestLogin } from '@/auth/login'
+import { consumeLogin, peekLogin, requestLogin } from '@/auth/login'
 import { endSession, getSessionUser } from '@/auth/session'
 import type { Db } from '@/db/client'
 import { loginTokens, sessions, users } from '@/db/schema'
@@ -104,4 +104,12 @@ test('development mailer writes the link to the outbox', async () => {
   await devMailer(dir, () => {}).sendLoginLink('a@x.com', `${APP}/signin/confirm?token=t`)
   const [file] = await readdir(join(dir, 'outbox'))
   expect(JSON.parse(await readFile(join(dir, 'outbox', file), 'utf8')).url).toContain('token=t')
+})
+
+test('a link shows its email without being used, until it is used or expires', async () => {
+  const token = await linkFor('a@x.com')
+  expect(await peekLogin(db, token, T0)).toBe('a@x.com')
+  expect(await peekLogin(db, token, after(15 * MIN + 1000))).toBeNull()
+  expect(await consumeLogin(db, token, T0)).not.toBeNull()
+  expect(await peekLogin(db, token, T0)).toBeNull()
 })

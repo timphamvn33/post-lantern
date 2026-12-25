@@ -24,7 +24,9 @@ async function signIn(page: Page, email: string) {
   // Opening the link, as an email scanner would, must not use it up.
   await page.goto(link)
   await page.goto(link)
-  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.getByText(email)).toBeVisible()
+  // Many people double-click.
+  await page.getByRole('button', { name: 'Sign in' }).dblclick()
   await expect(page.getByRole('heading', { name: 'Set up your business' })).toBeVisible()
 }
 
@@ -65,6 +67,13 @@ test('an owner sets up a business, and another cannot see its photo', async ({ p
   await page.getByLabel('Percent off').fill('10')
   await page.getByRole('button', { name: 'Add' }).click()
   await expect(page.getByRole('listitem')).toContainText('New year offer 10% off until 2099-01-31')
+
+  await page.getByLabel('Kind').selectOption('discount')
+  await page.getByLabel('Name').fill('Gel manicure')
+  await page.getByLabel('Dollars off').fill('10')
+  await page.getByLabel('Ends').fill('2099-01-31')
+  await page.getByRole('button', { name: 'Add' }).click()
+  await expect(page.getByRole('listitem').filter({ hasText: 'Gel manicure' })).toContainText('$10.00 off')
 
   await page.getByRole('link', { name: 'Photos' }).click()
   const jpeg = await sharp({ create: { width: 300, height: 200, channels: 3, background: '#c33' } }).jpeg().toBuffer()

@@ -24,6 +24,7 @@ export function FactForm() {
       <p><label>Name <input name="label" defaultValue={v.label} required maxLength={80} /></label></p>
       <p><label>Details<br /><textarea name="detail" defaultValue={v.detail} maxLength={500} /></label></p>
       <p><label>Price in dollars <input name="price" defaultValue={v.price} inputMode="decimal" /></label></p>
+      <p><label>Dollars off <input name="dollarsOff" defaultValue={v.dollarsOff} inputMode="decimal" /></label></p>
       <p><label>Percent off <input name="percentOff" type="number" min={1} max={100} defaultValue={v.percentOff} /></label></p>
       <p><label>Starts <input name="startsOn" type="date" defaultValue={v.startsOn} /></label></p>
       <p><label>Ends <input name="endsOn" type="date" defaultValue={v.endsOn} /></label></p>

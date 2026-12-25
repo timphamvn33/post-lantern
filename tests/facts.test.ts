@@ -44,13 +44,13 @@ test('today follows the business time zone', () => {
 })
 
 test('offer ending today is active late evening in New York', () => {
-  const offer = { startsOn: null, endsOn: '2026-12-31' }
+  const offer = { kind: 'discount', startsOn: null, endsOn: '2026-12-31' }
   expect(isActive(offer, 'America/New_York', new Date('2027-01-01T03:00:00Z'))).toBe(true)
   expect(isActive(offer, 'America/New_York', new Date('2027-01-01T05:00:00Z'))).toBe(false)
 })
 
 test('an offer is not active before it starts', () => {
-  expect(isActive({ startsOn: '2026-12-25', endsOn: null }, 'America/New_York', NOW)).toBe(false)
+  expect(isActive({ kind: 'discount', startsOn: '2026-12-25', endsOn: null }, 'America/New_York', NOW)).toBe(false)
 })
 
 test.each([
@@ -92,4 +92,27 @@ test('a delete that removes nothing is not logged, and a junk id is ignored', as
   await deleteFact(db, a, randomUUID())
   await deleteFact(db, a, 'not-an-id')
   expect((await db.select().from(auditLogs)).map((l) => l.action)).not.toContain('fact.deleted')
+})
+
+test.each([
+  ['before the day', '2027-01-03T17:00:00Z', true],
+  ['on the day', '2027-01-10T17:00:00Z', true],
+  ['the day after', '2027-01-11T17:00:00Z', false],
+])('an event can be announced %s', (_when, now, expected) => {
+  const event = { kind: 'event', startsOn: '2027-01-10', endsOn: null }
+  expect(isActive(event, 'America/New_York', new Date(now))).toBe(expected)
+})
+
+test('an offer can be dollars off, kept apart from a price', async () => {
+  expect(await addFact(db, a, { kind: 'discount', label: 'Manicure', amountOffCents: 1000, endsOn: '2027-01-31' })).toMatchObject({ ok: true })
+  expect((await listFacts(db, a))[0]).toMatchObject({ amountOffCents: 1000, amountCents: null })
+})
+
+test.each([
+  [{ kind: 'discount', label: 'x', endsOn: '2027-01-31', amountOffCents: 500, percentOff: 10 }, 'percentOff'],
+  [{ kind: 'discount', label: 'x', endsOn: '2027-01-31', amountOffCents: 500, amountCents: 500 }, 'percentOff'],
+  [{ kind: 'price', label: 'x', amountCents: 500, amountOffCents: 100 }, 'amountOffCents'],
+  [{ kind: 'discount', label: 'x', endsOn: '2027-01-31', amountOffCents: 0 }, 'amountOffCents'],
+])('refuses a confusing amount %o', async (input, field) => {
+  expect(await addFact(db, a, input)).toMatchObject({ ok: false, errors: { [field]: expect.any(String) } })
 })

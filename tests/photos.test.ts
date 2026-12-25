@@ -74,9 +74,9 @@ test('HEIC is reported as heic', async () => {
   expect(await processImage(input)).toEqual({ ok: false, reason: 'heic' })
 })
 
-test('over 10 MB or over 40 megapixels is too_large', async () => {
+test('over 10 MB or over 52 megapixels is too_large', async () => {
   expect(await processImage(Buffer.alloc(MAX_UPLOAD_BYTES + 1))).toEqual({ ok: false, reason: 'too_large' })
-  expect(await processImage(await image(8000, 6000).png().toBuffer())).toEqual({ ok: false, reason: 'too_large' })
+  expect(await processImage(await image(9000, 6000).png().toBuffer())).toEqual({ ok: false, reason: 'too_large' })
 })
 
 const upload = async (ctx: TenantContext, color = '#c33') =>
@@ -119,4 +119,18 @@ test('a junk id gives null', async () => {
 test('storage rejects keys that leave its folder', async () => {
   await expect(storage.put('../escape.jpg', Buffer.from('x'))).rejects.toThrow()
   await expect(storage.get('a/../../escape.jpg')).rejects.toThrow()
+})
+
+test('a 50 megapixel phone photo is accepted', async () => {
+  const input = await image(8160, 6120).jpeg().toBuffer()
+  expect(await processImage(input)).toMatchObject({ ok: true, width: 2048, height: 1536 })
+})
+
+test('a JPEG with the harmless header fault some phones write is accepted', async () => {
+  const input = await image().jpeg().toBuffer()
+  // In the start-of-scan header, "last coefficient" is written as 0 instead of 63.
+  const lastCoefficient = input.indexOf(Buffer.from([0xff, 0xda])) + 12
+  expect(input[lastCoefficient]).toBe(63)
+  input[lastCoefficient] = 0
+  expect(await processImage(input)).toMatchObject({ ok: true })
 })

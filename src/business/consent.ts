@@ -9,7 +9,9 @@ export const AI_CONSENT_TEXT =
 
 export async function hasConsent(db: Db, ctx: TenantContext, kind: 'ai_processing'): Promise<boolean> {
   const rows = await withTenant(db, ctx, (tx) =>
-    tx.select({ id: consents.id }).from(consents).where(and(eq(consents.kind, kind), isNull(consents.revokedAt))),
+    tx.select({ id: consents.id }).from(consents).where(
+      and(eq(consents.businessId, ctx.businessId), eq(consents.kind, kind), isNull(consents.revokedAt)),
+    ),
   )
   return rows.length > 0
 }

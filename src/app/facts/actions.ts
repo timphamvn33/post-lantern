@@ -11,17 +11,21 @@ export type FactFormState = { values: Record<string, string>; errors: Record<str
 
 export async function createFact(_state: FactFormState, form: FormData): Promise<FactFormState> {
   const ctx = await requireBusiness()
-  const names = ['kind', 'label', 'detail', 'price', 'percentOff', 'startsOn', 'endsOn']
+  const names = ['kind', 'label', 'detail', 'price', 'dollarsOff', 'percentOff', 'startsOn', 'endsOn']
   const values = Object.fromEntries(names.map((n) => [n, String(form.get(n) ?? '').trim()]))
 
   const amountCents = values.price ? parsePriceToCents(values.price) : undefined
   if (amountCents === null) return { values, errors: { amountCents: 'Enter one price, for example 35' } }
+
+  const amountOffCents = values.dollarsOff ? parsePriceToCents(values.dollarsOff) : undefined
+  if (amountOffCents === null) return { values, errors: { amountOffCents: 'Enter one amount, for example 10' } }
 
   const result = await addFact(getDb(), ctx, {
     kind: values.kind,
     label: values.label,
     detail: values.detail,
     amountCents,
+    amountOffCents,
     percentOff: values.percentOff ? Number(values.percentOff) : undefined,
     startsOn: values.startsOn || undefined,
     endsOn: values.endsOn || undefined,

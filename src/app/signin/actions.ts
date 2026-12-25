@@ -6,7 +6,7 @@ import { consumeLogin, requestLogin } from '@/auth/login'
 import { getDb } from '@/db/client'
 import { getEnv } from '@/env'
 import { getMailer } from '@/mail/mailer'
-import { findBusinessId, setSessionCookie } from '@/web/current-user'
+import { currentUser, findBusinessId, setSessionCookie } from '@/web/current-user'
 
 export async function sendLink(form: FormData) {
   // The last entry is the one added by the nearest server, not one the visitor supplied.
@@ -22,7 +22,8 @@ export async function sendLink(form: FormData) {
 
 export async function confirmSignIn(form: FormData) {
   const result = await consumeLogin(getDb(), String(form.get('token') ?? ''))
-  if (!result) redirect('/signin?status=bad_link')
-  await setSessionCookie(result.sessionToken)
-  redirect((await findBusinessId(result.userId)) ? '/settings' : '/setup')
+  // A second click finds the link used, although the first one already signed this browser in.
+  const user = result ?? (await currentUser()) ?? redirect('/signin?status=bad_link')
+  if (result) await setSessionCookie(result.sessionToken)
+  redirect((await findBusinessId(user.userId)) ? '/settings' : '/setup')
 }

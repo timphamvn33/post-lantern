@@ -76,6 +76,7 @@ export const facts = pgTable('facts', {
   label: text('label').notNull(),
   detail: text('detail').notNull().default(''),
   amountCents: integer('amount_cents'),
+  amountOffCents: integer('amount_off_cents'),
   percentOff: integer('percent_off'),
   startsOn: date('starts_on'),
   endsOn: date('ends_on'),

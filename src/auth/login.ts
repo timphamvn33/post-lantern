@@ -34,6 +34,15 @@ export async function requestLogin(
   return { ok: true }
 }
 
+const usable = (token: string, now: Date) =>
+  and(eq(loginTokens.tokenHash, hashToken(token)), isNull(loginTokens.usedAt), gt(loginTokens.expiresAt, now))
+
+/** The address a link would sign in, without using the link. */
+export async function peekLogin(db: Db, token: string, now = new Date()): Promise<string | null> {
+  const [row] = await db.select({ email: loginTokens.email }).from(loginTokens).where(usable(token, now))
+  return row?.email ?? null
+}
+
 export async function consumeLogin(
   db: Db,
   token: string,
@@ -43,7 +52,7 @@ export async function consumeLogin(
   const [claimed] = await db
     .update(loginTokens)
     .set({ usedAt: now })
-    .where(and(eq(loginTokens.tokenHash, hashToken(token)), isNull(loginTokens.usedAt), gt(loginTokens.expiresAt, now)))
+    .where(usable(token, now))
     .returning({ email: loginTokens.email })
   if (!claimed) return null
 

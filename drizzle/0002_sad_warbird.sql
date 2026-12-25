@@ -1,0 +1,1 @@
+ALTER TABLE "facts" ADD COLUMN "amount_off_cents" integer;

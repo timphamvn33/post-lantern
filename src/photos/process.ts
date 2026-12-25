@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto'
 import sharp from 'sharp'
 
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024
-const MAX_PIXELS = 40_000_000
+// Room for the 50 megapixel setting on current phones.
+const MAX_PIXELS = 52_000_000
 const MAX_SIDE = 2048
 const HEIC_BRANDS = ['heic', 'heix', 'hevc', 'heim', 'heis', 'mif1', 'msf1']
 
@@ -21,7 +22,7 @@ export async function processImage(input: Buffer): Promise<Processed> {
     if (!['jpeg', 'png', 'webp'].includes(meta.format ?? '')) return { ok: false, reason: 'unsupported' }
     if ((meta.width ?? 0) * (meta.height ?? 0) > MAX_PIXELS) return { ok: false, reason: 'too_large' }
 
-    const { data, info } = await sharp(input, { limitInputPixels: MAX_PIXELS, failOn: 'warning' })
+    const { data, info } = await sharp(input, { limitInputPixels: MAX_PIXELS, failOn: 'error' })
       .rotate()
       .resize({ width: MAX_SIDE, height: MAX_SIDE, fit: 'inside', withoutEnlargement: true })
       .flatten({ background: '#ffffff' })

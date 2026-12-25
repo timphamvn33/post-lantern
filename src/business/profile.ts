@@ -6,7 +6,7 @@ import type { Db } from '@/db/client'
 import { businesses, consents, locations, memberships } from '@/db/schema'
 import { withTenant, type TenantContext } from '@/db/tenant'
 import { AI_CONSENT_VERSION } from './consent'
-import { isRestricted } from './eligibility'
+import { findRestricted } from './eligibility'
 import { BUSINESS_TYPES, TONES, US_TIMEZONES } from './options'
 
 export { BUSINESS_TYPES }
@@ -33,8 +33,10 @@ export const profileSchema = z
     postingTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use a time like 10:00').default('10:00'),
   })
   .superRefine((p, ctx) => {
-    if (isRestricted(`${p.name} ${p.description} ${p.services}`)) {
-      ctx.addIssue({ code: 'custom', path: ['type'], message: RESTRICTED_MESSAGE })
+    const found = findRestricted(p)
+    if (found) {
+      const message = `${RESTRICTED_MESSAGE} If yours is not one, reword "${found.word}" in ${found.field}.`
+      ctx.addIssue({ code: 'custom', path: ['type'], message })
     }
   })
 

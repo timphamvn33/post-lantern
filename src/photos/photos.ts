@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { count, desc, eq } from 'drizzle-orm'
+import { and, count, desc, eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { audit } from '@/db/audit'
 import type { Db } from '@/db/client'
@@ -25,9 +25,11 @@ export async function addPhoto(
   if (!image.ok) return image
 
   return withTenant(db, ctx, async (tx): Promise<AddPhotoResult> => {
-    const [existing] = await tx.select({ id: photos.id }).from(photos).where(eq(photos.sha256, image.sha256))
+    const [existing] = await tx.select({ id: photos.id })
+      .from(photos)
+      .where(and(eq(photos.businessId, ctx.businessId), eq(photos.sha256, image.sha256)))
     if (existing) return { ok: true, id: existing.id }
-    const [{ n }] = await tx.select({ n: count() }).from(photos)
+    const [{ n }] = await tx.select({ n: count() }).from(photos).where(eq(photos.businessId, ctx.businessId))
     if (n >= MAX_PHOTOS) return { ok: false, reason: 'limit' }
 
     const storageKey = `${ctx.businessId}/${randomUUID()}.jpg`
@@ -51,13 +53,18 @@ export async function addPhoto(
 }
 
 export async function listPhotos(db: Db, ctx: TenantContext) {
-  return withTenant(db, ctx, (tx) => tx.select().from(photos).orderBy(desc(photos.createdAt)))
+  return withTenant(db, ctx, (tx) => 
+    tx.select().from(photos).where(eq(photos.businessId, ctx.businessId)).orderBy(desc(photos.createdAt)),
+  )
 }
 
 export async function getPhoto(db: Db, storage: PhotoStorage, ctx: TenantContext, id: string): Promise<Buffer | null> {
   if (!z.uuid().safeParse(id).success) return null
   const [row] = await withTenant(db, ctx, (tx) =>
-    tx.select({ storageKey: photos.storageKey }).from(photos).where(eq(photos.id, id)),
+    tx
+      .select({ storageKey: photos.storageKey })
+      .from(photos)
+      .where(and(eq(photos.id, id), eq(photos.businessId, ctx.businessId))),
   )
   return row ? storage.get(row.storageKey) : null
 }
@@ -65,7 +72,10 @@ export async function getPhoto(db: Db, storage: PhotoStorage, ctx: TenantContext
 export async function deletePhoto(db: Db, storage: PhotoStorage, ctx: TenantContext, id: string): Promise<void> {
   if (!z.uuid().safeParse(id).success) return
   const removed = await withTenant(db, ctx, async (tx) => {
-    const [row] = await tx.delete(photos).where(eq(photos.id, id)).returning({ storageKey: photos.storageKey })
+    const [row] = await tx
+      .delete(photos)
+      .where(and(eq(photos.id, id), eq(photos.businessId, ctx.businessId)))
+      .returning({ storageKey: photos.storageKey })
     if (row) await audit(tx, { ...ctx, action: 'photo.deleted', targetId: id })
     return row
   })

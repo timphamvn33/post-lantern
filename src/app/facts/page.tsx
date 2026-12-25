@@ -18,6 +18,7 @@ export default async function FactsPage() {
           <li key={f.id}>
             {f.kind}: {f.label}
             {f.amountCents !== null && ` $${(f.amountCents / 100).toFixed(2)}`}
+            {f.amountOffCents !== null && ` $${(f.amountOffCents / 100).toFixed(2)} off`}
             {f.percentOff !== null && ` ${f.percentOff}% off`}
             {f.startsOn && ` from ${f.startsOn}`}
             {f.endsOn && ` until ${f.endsOn}`}

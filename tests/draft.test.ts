@@ -32,7 +32,7 @@ beforeEach(async () => {
 
 const jpeg = (color: string) => sharp({ create: { width: 20, height: 20, channels: 3, background: color } }).jpeg().toBuffer()
 const slots = () => slotsBetween({ timezone: 'America/New_York', postingDays: [1, 3, 5], postingTime: '10:00' }, '2026-12-28', 7)
-const draft = (w: Writer = writer) => draftSlots(db, { writer: w, storage }, a, { weekStart: '2026-12-28', slots: slots() }, now)
+const draft = (w: Writer = writer) => draftSlots(db, { writer: w, storage }, a, { slots: slots() }, now)
 const drafts = () => listPosts(db, a, ['PENDING_APPROVAL', 'HELD'])
 
 describe('times', () => {
@@ -65,7 +65,7 @@ describe('drafting a week', () => {
   })
 
   test('a past time is not drafted', async () => {
-    const result = await draftSlots(db, { writer, storage }, a, { weekStart: '2026-12-21', slots: [{ key: '2026-12-21', at: new Date('2026-12-21T15:00:00Z') }] }, now)
+    const result = await draftSlots(db, { writer, storage }, a, { slots: [{ key: '2026-12-21', at: new Date('2026-12-21T15:00:00Z') }] }, now)
     expect(result.created).toBe(0)
   })
 
@@ -94,7 +94,7 @@ describe('drafting a week', () => {
     await draft({
       ...writer,
       write: async () => ({ message: 'Manicures only $1 this month.' }),
-      review: async () => ({ claims: [{ quote: 'award winning', factNumber: null }], faces: true, children: false }),
+      review: async () => ({ claims: [{ quote: 'award winning', factNumber: null, support: 'none' }], faces: true, children: false }),
     })
     const [first] = await drafts()
     expect(first.status).toBe('HELD')

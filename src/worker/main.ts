@@ -3,7 +3,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { getDb } from '@/db/client'
-import { runJobs } from './jobs'
+import { runContent, runPublishing } from './jobs'
 import { jobDeps } from './wiring'
 
 // The same file the web app reads.
@@ -18,14 +18,18 @@ async function main() {
   const db = getDb()
   const deps = jobDeps(db)
   console.log('Worker started')
-  while (!stop.signal.aborted) {
-    try {
-      await runJobs(db, deps)
-    } catch (error) {
-      console.error(`Worker pass failed: ${error instanceof Error ? error.name : 'unknown'}`)
+  // Two loops, so that slow AI calls never delay a post that is due.
+  const loop = async (name: string, run: typeof runPublishing) => {
+    while (!stop.signal.aborted) {
+      try {
+        await run(db, deps)
+      } catch (error) {
+        console.error(`${name} pass failed: ${error instanceof Error ? error.name : 'unknown'}`)
+      }
+      await sleep(EVERY_MS, undefined, { signal: stop.signal }).catch(() => {})
     }
-    await sleep(EVERY_MS, undefined, { signal: stop.signal }).catch(() => {})
   }
+  await Promise.all([loop('Publishing', runPublishing), loop('Content', runContent)])
   process.exit(0)
 }
 

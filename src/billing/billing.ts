@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm'
 import Stripe from 'stripe'
 import type { Db } from '@/db/client'
-import { subscriptions } from '@/db/schema'
+import { businesses, subscriptions } from '@/db/schema'
 import { withTenant, type TenantContext } from '@/db/tenant'
 import { getEnv, type Env } from '@/env'
 
@@ -13,9 +13,11 @@ export const PLANS = {
 export type PlanId = keyof typeof PLANS
 
 export type BillingConfig = { webhookSecret: string; prices: Record<PlanId, string> }
-export type StripeApi = Pick<Stripe, 'checkout' | 'billingPortal' | 'subscriptions'>
+export type StripeApi = Pick<Stripe, 'checkout' | 'billingPortal' | 'subscriptions' | 'customers'>
 
-const PAID = ['active', 'trialing', 'past_due']
+export const PAID = ['active', 'trialing', 'past_due']
+/** Stripe will never charge again for these. */
+const ENDED = ['canceled', 'incomplete_expired']
 
 /** Null when Stripe is not set up: the app then runs without charging. */
 export function billing(env: Env = getEnv()): { api: StripeApi; config: BillingConfig } | null {
@@ -45,13 +47,18 @@ export async function checkoutUrl(
   email: string,
   appUrl: string,
 ): Promise<string> {
-  const existing = await getSubscription(db, ctx)
+  // The customer is created and remembered first, so deleting the account can always find it.
+  let customer = (await getSubscription(db, ctx))?.customerId
+  if (!customer) {
+    customer = (await api.customers.create({ email, metadata: { businessId: ctx.businessId } })).id
+    await db.insert(subscriptions).values({ businessId: ctx.businessId, customerId: customer }).onConflictDoNothing()
+  }
   const session = await api.checkout.sessions.create({
     mode: 'subscription',
     line_items: [{ price: config.prices[plan], quantity: 1 }],
     client_reference_id: ctx.businessId,
     subscription_data: { metadata: { businessId: ctx.businessId } },
-    ...(existing ? { customer: existing.customerId } : { customer_email: email }),
+    customer,
     success_url: `${appUrl}/billing?status=thanks`,
     cancel_url: `${appUrl}/billing`,
   })
@@ -78,6 +85,12 @@ async function sync(db: Db, api: StripeApi, config: BillingConfig, subscriptionI
   const sub = await api.subscriptions.retrieve(subscriptionId)
   const businessId = sub.metadata.businessId
   if (!businessId) return
+  const stop = async () => {
+    if (!ENDED.includes(sub.status)) await api.subscriptions.cancel(sub.id)
+  }
+  const [business] = await db.select({ id: businesses.id }).from(businesses).where(eq(businesses.id, businessId))
+  // Paid for an account that has since been deleted.
+  if (!business) return stop()
   const item = sub.items.data[0]
   const plan = (Object.keys(config.prices) as PlanId[]).find((p) => config.prices[p] === item?.price.id) ?? null
   const row = {
@@ -90,7 +103,11 @@ async function sync(db: Db, api: StripeApi, config: BillingConfig, subscriptionI
   }
   const [existing] = await db.select().from(subscriptions).where(eq(subscriptions.businessId, businessId))
   // An old, ended subscription must not overwrite a newer one.
-  if (existing && existing.subscriptionId !== sub.id && !PAID.includes(sub.status)) return
+  if (existing?.subscriptionId && existing.subscriptionId !== sub.id) {
+    if (!PAID.includes(sub.status)) return
+    // Two live subscriptions would charge twice.
+    if (PAID.includes(existing.status)) return stop()
+  }
   await db.insert(subscriptions).values(row).onConflictDoUpdate({ target: subscriptions.businessId, set: row })
 }
 
@@ -108,11 +125,17 @@ export async function handleStripeEvent(
   }
 }
 
+/** Ends everything that could still charge this business. False if Stripe could not be reached. */
 export async function cancelSubscription(db: Db, api: StripeApi, businessId: string): Promise<boolean> {
   const [row] = await db.select().from(subscriptions).where(eq(subscriptions.businessId, businessId))
-  if (!row?.subscriptionId || row.status === 'canceled') return true
+  if (!row) return true
   try {
-    await api.subscriptions.cancel(row.subscriptionId)
+    const open = await api.checkout.sessions.list({ customer: row.customerId, status: 'open' })
+    for (const session of open.data) await api.checkout.sessions.expire(session.id)
+    const all = await api.subscriptions.list({ customer: row.customerId, status: 'all', limit: 100 })
+    for (const sub of all.data) {
+      if (!ENDED.includes(sub.status)) await api.subscriptions.cancel(sub.id)
+    }
     return true
   } catch {
     return false

@@ -1,14 +1,14 @@
-import { and, asc, count, desc, eq, inArray } from 'drizzle-orm'
+import { and, asc, count, desc, eq, inArray, notInArray } from 'drizzle-orm'
 import { WriterError, type Writer, type WriterBusiness, type WriterFact } from '@/ai/writer'
 import { allow } from '@/auth/rate-limit'
 import { hasConsent } from '@/business/consent'
 import type { Db } from '@/db/client'
 import { businesses, facts, photos, posts, type Warning } from '@/db/schema'
 import { withTenant, type TenantContext } from '@/db/tenant'
-import { isActive, todayIn } from '@/facts/money'
+import { dollars, isActive, todayIn } from '@/facts/money'
 import type { PhotoStorage } from '@/photos/storage'
 import { createPost, editPost, getPost, OPEN_STATES, type Post } from './posts'
-import type { Slot } from './time'
+import { mondayOf, type Slot } from './time'
 
 export { slotsBetween, zonedToUtc } from './time'
 
@@ -17,8 +17,6 @@ export type DraftDeps = { writer: Writer; storage: PhotoStorage }
 const PHOTO_REST_DAYS = 60
 /** Caps the AI cost one business can cause in a day. */
 const DAILY_AI_LIMIT = 40
-
-const dollars = (cents: number | null) => (cents === null ? undefined : `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`)
 
 async function material(db: Db, ctx: TenantContext, at: Date) {
   return withTenant(db, ctx, async (tx) => {
@@ -83,7 +81,7 @@ async function compose(
   })
   const review = await writer.review({ message, facts: current, business, photo: input.photo })
   const extraWarnings: Warning[] = review.claims
-    .filter((c) => c.factNumber === null || c.factNumber < 1 || c.factNumber > current.length)
+    .filter((c) => c.support === 'none' || (c.support === 'fact' && (c.factNumber === null || c.factNumber < 1 || c.factNumber > current.length)))
     .map((c) => ({ level: 'warn', code: 'claim', text: `Check this is true: "${c.quote}"` }))
   if (input.photo && (review.faces || review.children)) {
     const who = review.children ? 'a child' : 'a face'
@@ -99,7 +97,7 @@ export async function draftSlots(
   db: Db,
   deps: DraftDeps,
   ctx: TenantContext,
-  week: { weekStart: string; slots: Slot[] },
+  week: { slots: Slot[]; limit?: number },
   now = new Date(),
 ): Promise<{ created: number; failed: number }> {
   const result = { created: 0, failed: 0 }
@@ -111,6 +109,14 @@ export async function draftSlots(
       tx.select({ id: posts.id }).from(posts).where(and(eq(posts.businessId, ctx.businessId), eq(posts.slotKey, slot.key))),
     )
     if (taken.length) continue
+    const weekStart = mondayOf(slot.key)
+    const inWeek = await withTenant(db, ctx, (tx) =>
+      tx
+        .select({ id: posts.id })
+        .from(posts)
+        .where(and(eq(posts.businessId, ctx.businessId), eq(posts.weekStart, weekStart), notInArray(posts.status, ['CANCELLED']))),
+    )
+    if (week.limit !== undefined && inWeek.length >= week.limit) continue
     if (!(await mayUseAi(db, ctx, now))) break
     const photo = await nextPhoto(db, deps.storage, ctx, slot.at)
     const topics = source.business.topics
@@ -119,11 +125,13 @@ export async function draftSlots(
         photo: photo.data, at: slot.at, note: null,
         topic: topics.length ? topics[source.made % topics.length] : null,
       })
-      await createPost(db, ctx, { source: 'weekly', scheduledAt: slot.at, weekStart: week.weekStart, slotKey: slot.key, photoId: photo.id, ...written }, now)
+      await createPost(db, ctx, { source: 'weekly', scheduledAt: slot.at, weekStart, slotKey: slot.key, photoId: photo.id, ...written }, now)
       result.created++
     } catch (error) {
       if (!(error instanceof WriterError)) throw error
       result.failed++
+      // The service is down: trying the other days now would only use up the daily allowance.
+      if (error.reason === 'unavailable') break
     }
   }
   return result

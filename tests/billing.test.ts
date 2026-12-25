@@ -24,7 +24,11 @@ beforeEach(async () => {
   current = { status: 'active', price: 'price_p' }
   calls = []
   api = {
-    checkout: { sessions: { create: async (args: unknown) => (calls.push({ name: 'checkout', args }), { url: 'https://checkout.stripe.test/x' }) } },
+    customers: { create: async () => ({ id: 'cus_1' }) },
+    checkout: { sessions: {
+      create: async (args: unknown) => (calls.push({ name: 'checkout', args }), { url: 'https://checkout.stripe.test/x' }),
+      list: async () => ({ data: [] }),
+    } },
     billingPortal: { sessions: { create: async () => ({ url: 'https://portal.stripe.test/x' }) } },
     subscriptions: {
       retrieve: async (id: string) => ({
@@ -32,6 +36,7 @@ beforeEach(async () => {
         items: { data: [{ price: { id: current.price }, current_period_end: 1_800_000_000 }] },
       }),
       cancel: async (id: string) => (calls.push({ name: 'cancel', args: id }), {}),
+      list: async () => ({ data: [{ id: 'sub_1', status: current.status }] }),
     },
   } as unknown as StripeApi
 })
@@ -48,7 +53,7 @@ describe('billing', () => {
   test('checkout carries the business so the payment can be matched', async () => {
     expect(await checkoutUrl(db, api, config, a, 'starter', 'a@example.com', 'http://localhost:3000')).toContain('checkout')
     expect(calls[0].args).toMatchObject({
-      mode: 'subscription', client_reference_id: a.businessId, customer_email: 'a@example.com',
+      mode: 'subscription', client_reference_id: a.businessId, customer: 'cus_1',
       line_items: [{ price: 'price_s', quantity: 1 }], subscription_data: { metadata: { businessId: a.businessId } },
     })
   })
@@ -60,6 +65,7 @@ describe('billing', () => {
     expect(await planAllows(db, b)).toBe(false)
     expect((await getSubscription(db, a))?.plan).toBe('pro')
     expect(await getSubscription(db, b)).toBeNull()
+
   })
 
   test('uses what Stripe says now, so late or repeated events cannot revive a plan', async () => {

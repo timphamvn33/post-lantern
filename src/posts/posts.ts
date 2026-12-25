@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { audit } from '@/db/audit'
@@ -7,7 +8,7 @@ import { withTenant, type TenantContext } from '@/db/tenant'
 import { checkPost } from './check'
 
 export type Post = typeof posts.$inferSelect
-export type ApproveResult = 'approved' | 'needs_decision' | 'held' | 'too_late' | 'not_found'
+export type ApproveResult = 'approved' | 'needs_decision' | 'held' | 'too_late' | 'changed' | 'not_found'
 
 export const LATE_LIMIT_MS = 24 * 3_600_000
 /** States in which the post has not reached Facebook and may still be changed. */
@@ -17,6 +18,12 @@ const KEPT_CODES = ['claim', 'photo']
 
 const validId = (id: string) => z.uuid().safeParse(id).success
 const mine = (ctx: TenantContext, id: string) => and(eq(posts.id, id), eq(posts.businessId, ctx.businessId))
+
+/** Changes whenever what the owner sees changes. */
+export function postVersion(post: Pick<Post, 'message' | 'photoId' | 'warnings'>): string {
+  const seen = JSON.stringify([post.message, post.photoId, post.warnings.map((w) => w.text).sort()])
+  return createHash('sha256').update(seen).digest('hex').slice(0, 16)
+}
 
 export async function getPost(db: Db, ctx: TenantContext, id: string): Promise<Post | null> {
   if (!validId(id)) return null
@@ -112,11 +119,12 @@ export async function approvePost(
   db: Db,
   ctx: TenantContext,
   id: string,
-  options: { acknowledged?: boolean },
+  options: { acknowledged?: boolean; version?: string },
   now = new Date(),
 ): Promise<ApproveResult> {
   const post = await getPost(db, ctx, id)
   if (!post || !['PENDING_APPROVAL', 'HELD', 'FAILED'].includes(post.status)) return 'not_found'
+  if (options.version !== undefined && options.version !== postVersion(post)) return 'changed'
   const retry = post.status === 'FAILED'
   if (!retry && post.scheduledAt.getTime() < now.getTime() - LATE_LIMIT_MS) return 'too_late'
 
@@ -127,8 +135,8 @@ export async function approvePost(
       ? 'needs_decision'
       : 'approved'
 
-  await withTenant(db, ctx, async (tx) => {
-    await tx
+  return withTenant(db, ctx, async (tx) => {
+    const updated = await tx
       .update(posts)
       .set({
         warnings,
@@ -144,16 +152,24 @@ export async function approvePost(
       })
       // Only if nothing changed it in the meantime.
       .where(and(mine(ctx, id), eq(posts.status, post.status), eq(posts.message, post.message)))
+      .returning({ id: posts.id })
+    if (updated.length === 0) return 'changed'
     if (result === 'approved') await audit(tx, { ...ctx, action: 'post.approved', targetId: id })
+    return result
   })
-  return result
 }
 
 /** Approves the drafts that need no decision. Returns how many. */
-export async function approveAll(db: Db, ctx: TenantContext, now = new Date()): Promise<number> {
+export async function approveAll(
+  db: Db,
+  ctx: TenantContext,
+  now = new Date(),
+  /** "id:version" of each draft the owner was shown. */
+  shown?: string[],
+): Promise<number> {
   let approved = 0
   for (const post of await listPosts(db, ctx, ['PENDING_APPROVAL'])) {
-    if (post.warnings.length > 0) continue
+    if (post.warnings.length > 0 || (shown && !shown.includes(`${post.id}:${postVersion(post)}`))) continue
     if ((await approvePost(db, ctx, post.id, {}, now)) === 'approved') approved++
   }
   return approved
@@ -184,6 +200,8 @@ export async function editPost(
     const rows = await tx
       .update(posts)
       .set({
+        // Its time has passed, so it gets a day's grace instead of expiring at once.
+        ...(post.scheduledAt <= now && { source: 'now', scheduledAt: now }),
         message: change.message,
         photoId,
         photoFlag,

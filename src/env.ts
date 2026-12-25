@@ -42,6 +42,8 @@ const schema = z
     }
     if (e.META_FAKE && !local) issue('META_FAKE', 'META_FAKE works only on localhost')
     if (e.AI_FAKE && !local) issue('AI_FAKE', 'AI_FAKE works only on localhost')
+    const stripe = [e.STRIPE_SECRET_KEY, e.STRIPE_WEBHOOK_SECRET, e.STRIPE_PRICE_STARTER, e.STRIPE_PRICE_PRO]
+    if (stripe.some(Boolean) && !stripe.every(Boolean)) issue('STRIPE_SECRET_KEY', 'Set all four STRIPE_ values, or none')
     if (e.META_APP_ID && e.META_APP_SECRET && !e.TOKEN_KEY) issue('TOKEN_KEY', 'TOKEN_KEY is required to connect Facebook')
   })
 

@@ -6,22 +6,27 @@ import { billing, getSubscription, planAllows, PLANS, type PlanId } from '@/bill
 import { getDb } from '@/db/client'
 import { getEnv } from '@/env'
 import { todayIn } from '@/facts/money'
+import type { TenantContext } from '@/db/tenant'
 import { localStorage } from '@/photos/storage'
 import { getProfile } from '@/business/profile'
 import { draftSlots, rewritePost, writeNow } from '@/posts/draft'
 import { approveAll, approvePost, cancelPost, editPost, startPosting, stopPosting } from '@/posts/posts'
 import { editPublished, publishNow, removePublished } from '@/posts/publish'
-import { mondayOf, slotsBetween } from '@/posts/time'
+import { slotsBetween } from '@/posts/time'
 import { requireBusiness } from '@/web/current-user'
 import { publishDeps } from '@/web/deps'
 
 const storage = () => localStorage(getEnv().DATA_DIR)
 const field = (form: FormData, name: string) => String(form.get(name) ?? '')
 const message = (form: FormData) => field(form, 'message').replaceAll('\r\n', '\n').trim().slice(0, 5000)
+/** What the owner saw and ticked. */
+const decision = (form: FormData) => ({ acknowledged: form.get('acknowledged') === 'on', version: field(form, 'version') })
+const planMissing = async (ctx: TenantContext) => billing() !== null && !(await planAllows(getDb(), ctx))
 const done = (status: string): never => redirect(`/posts?status=${status}`)
 
 export async function createNow(form: FormData) {
   const ctx = await requireBusiness()
+  if (form.get('useAi') === 'on' && (await planMissing(ctx))) done('no_plan')
   const result = await writeNow(
     getDb(),
     { writer: getWriter(), storage: storage() },
@@ -40,19 +45,20 @@ export async function draftWeekNow() {
   if (stripe && !(await planAllows(db, ctx))) done('no_plan')
   const profile = (await getProfile(db, ctx))!
   const today = todayIn(profile.timezone, new Date())
-  const slots = slotsBetween(profile, today, 8).filter((s) => s.at > new Date()).slice(0, stripe ? PLANS[((await getSubscription(db, ctx))?.plan ?? 'starter') as PlanId].postsPerWeek : 7)
-  const result = await draftSlots(db, { writer: writer!, storage: storage() }, ctx, { weekStart: mondayOf(today), slots })
+  const slots = slotsBetween(profile, today, 8).filter((s) => s.at > new Date())
+  const limit = stripe ? PLANS[((await getSubscription(db, ctx))?.plan ?? 'starter') as PlanId].postsPerWeek : 7
+  const result = await draftSlots(db, { writer: writer!, storage: storage() }, ctx, { slots, limit })
   done(result.created ? 'drafted' : result.failed ? 'ai_failed' : 'nothing_to_draft')
 }
 
 export async function approve(form: FormData) {
   const ctx = await requireBusiness()
-  done(await approvePost(getDb(), ctx, field(form, 'id'), { acknowledged: form.get('acknowledged') === 'on' }))
+  done(await approvePost(getDb(), ctx, field(form, 'id'), decision(form)))
 }
 
-export async function approveClean() {
+export async function approveClean(form: FormData) {
   const ctx = await requireBusiness()
-  await approveAll(getDb(), ctx)
+  await approveAll(getDb(), ctx, new Date(), form.getAll('post').map(String))
   done('approved')
 }
 
@@ -66,6 +72,7 @@ export async function rewrite(form: FormData) {
   const ctx = await requireBusiness()
   const writer = getWriter()
   if (!writer) done('no_ai')
+  if (await planMissing(ctx)) done('no_plan')
   const ok = await rewritePost(getDb(), { writer: writer!, storage: storage() }, ctx, field(form, 'id'))
   done(ok ? 'saved' : 'ai_failed')
 }
@@ -81,7 +88,7 @@ export async function sendNow(form: FormData) {
   if (billing() && !(await planAllows(getDb(), ctx))) done('no_plan')
   const deps = publishDeps()
   if (!deps) done('no_connection')
-  done(await publishNow(getDb(), deps!, ctx, field(form, 'id')))
+  done(await publishNow(getDb(), deps!, ctx, field(form, 'id'), decision(form)))
 }
 
 export async function changeOnPage(form: FormData) {

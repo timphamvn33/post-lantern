@@ -6,7 +6,7 @@ import { listFacts } from '@/facts/facts'
 import { getConnection } from '@/meta/connect'
 import { listPhotos } from '@/photos/photos'
 import { usedFacts } from '@/posts/check'
-import { listPosts, type Post } from '@/posts/posts'
+import { listPosts, postVersion, type Post } from '@/posts/posts'
 import { requireBusiness } from '@/web/current-user'
 import { Nav } from '../nav'
 import {
@@ -36,6 +36,7 @@ const MESSAGES: Record<string, string> = {
   no_ai: 'The AI writer is not available. You can write the post yourself.',
   ai_failed: 'The AI could not write this one. Try again or write it yourself.',
   stopped: 'Posting is stopped. Nothing will be published.',
+  changed: 'This post changed after you opened the page. Read it again, then approve.',
   no_plan: 'Choose a plan under Billing first.',
   started: 'Posting is on again.',
   not_found: 'That post can no longer be changed.',
@@ -56,6 +57,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
     listPosts(db, ctx, ['FAILED', 'UNKNOWN']),
     listPosts(db, ctx, ['PUBLISHED'], true),
   ])
+  const expired = await listPosts(db, ctx, ['EXPIRED'], true)
   const { status } = await searchParams
   const when = new Intl.DateTimeFormat('en-US', {
     timeZone: profile!.timezone, weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit',
@@ -92,19 +94,24 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
         {post.status !== 'APPROVED' && post.status !== 'UNKNOWN' && (
           <form action={approve}>
             {id(post)}
+            <input type="hidden" name="version" value={postVersion(post)} />
             {post.warnings.some((w) => w.level === 'warn') && (
               <label><input type="checkbox" name="acknowledged" /> I have checked the warnings</label>
             )}
-            <button type="submit">{post.status === 'FAILED' ? 'Approve again' : 'Approve'}</button>
+            <div className="row">
+              <button type="submit">{post.status === 'FAILED' ? 'Approve again' : 'Approve'}</button>
+              {connection && !post.warnings.some((w) => w.level === 'block') && (
+                <button type="submit" formAction={sendNow}>Publish now</button>
+              )}
+            </div>
           </form>
         )}
-        <div className="row">
-          {connection && !post.warnings.some((w) => w.level === 'block') && (
-            <form action={sendNow}>{id(post)}<button type="submit">Publish now</button></form>
-          )}
-          <form action={rewrite}>{id(post)}<button type="submit" className="quiet">Write it again</button></form>
-          <form action={cancel}>{id(post)}<button type="submit" className="quiet">Remove</button></form>
-        </div>
+        {post.status !== 'UNKNOWN' && post.status !== 'PUBLISHING' && (
+          <div className="row">
+            <form action={rewrite}>{id(post)}<button type="submit" className="quiet">Write it again</button></form>
+            <form action={cancel}>{id(post)}<button type="submit" className="quiet">Remove</button></form>
+          </div>
+        )}
       </li>
     )
   }
@@ -113,7 +120,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
     <main>
       <Nav />
       <h1>Posts</h1>
-      {status && MESSAGES[status] && <p role="status">{MESSAGES[status]}</p>}
+      {status && Object.hasOwn(MESSAGES, status) && <p role="status">{MESSAGES[status]}</p>}
       {getEnv().AI_FAKE && <p className="note">Practice mode: drafts are samples, not written by AI.</p>}
       {!connection && <p>No Facebook Page yet. <Link href="/connect">Connect your Page</Link>.</p>}
       {profile!.stoppedAt ? (
@@ -150,7 +157,12 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
         <div className="row">
           <form action={draftWeekNow}><button type="submit">Draft the coming week</button></form>
           {waiting.some((p) => p.warnings.length === 0) && (
-            <form action={approveClean}><button type="submit">Approve all without warnings</button></form>
+            <form action={approveClean}>
+              {waiting.filter((p) => p.warnings.length === 0).map((p) => (
+                <input key={p.id} type="hidden" name="post" value={`${p.id}:${postVersion(p)}`} />
+              ))}
+              <button type="submit">Approve all without warnings</button>
+            </form>
           )}
         </div>
         <ul className="cards">{waiting.map(editor)}</ul>
@@ -167,6 +179,20 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
         <section>
           <h2>Approved and scheduled</h2>
           <ul className="cards">{scheduled.map(editor)}</ul>
+        </section>
+      )}
+
+      {expired.length > 0 && (
+        <section>
+          <h2>Expired without being published</h2>
+          <ul className="cards">
+            {expired.slice(0, 5).map((post) => (
+              <li key={post.id} className="card">
+                <p><strong>{when.format(post.scheduledAt)}</strong></p>
+                <p>{post.message}</p>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
 

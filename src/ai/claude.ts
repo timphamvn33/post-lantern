@@ -23,7 +23,7 @@ Rules:
 const REVIEW_SYSTEM = `You check a draft Facebook post for a business owner.
 ${DATA_RULE}
 List every checkable statement in the post: prices, discounts, offers, events, dates, times, awards, qualifications, guarantees and claims about the business.
-For each give the exact words and the number of the fact that supports it, or null if no fact or business detail does.
+For each give the exact words and what supports it: "fact" with that fact's number, "business" if the business details say it, or "none".
 Ignore opinions, greetings and descriptions of what is visible in the photo.
 If there is a photo, say whether a recognisable face is visible and whether anyone in it could be a child. Do not identify anyone.`
 
@@ -35,7 +35,7 @@ Never ask for payment details, passwords or personal identifiers.`
 
 const writeSchema = z.object({ message: z.string() })
 const reviewSchema = z.object({
-  claims: z.array(z.object({ quote: z.string(), factNumber: z.number().int().nullable() })),
+  claims: z.array(z.object({ quote: z.string(), support: z.enum(['fact', 'business', 'none']), factNumber: z.number().int().nullable() })),
   faces: z.boolean(),
   children: z.boolean(),
 })
@@ -53,7 +53,7 @@ async function image(photo: Buffer) {
   return { type: 'image' as const, source: { type: 'base64' as const, media_type: 'image/jpeg' as const, data: small.toString('base64') } }
 }
 
-export function claudeWriter(apiKey: string, client = new Anthropic({ apiKey })): Writer {
+export function claudeWriter(apiKey: string, client = new Anthropic({ apiKey, timeout: 90_000, maxRetries: 1 })): Writer {
   async function ask<T extends z.ZodType>(system: string, schema: T, text: string, photo: Buffer | null): Promise<z.infer<T>> {
     const content = [...(photo ? [await image(photo)] : []), { type: 'text' as const, text }]
     let response

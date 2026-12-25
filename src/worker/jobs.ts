@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm'
 import { purgeExpired } from '@/account/account'
+import { allow } from '@/auth/rate-limit'
 import type { Writer } from '@/ai/writer'
 import type { Db } from '@/db/client'
 import { businesses, memberships, notices, pageConnections, users } from '@/db/schema'
@@ -31,15 +32,23 @@ export type JobDeps = {
   log?: (line: string) => void
 }
 
-/** Sends an email only if this one has not been sent before. */
+/** Sends an email unless it has already gone. A failed send is tried again on a later pass. */
 async function once(db: Db, ctx: TenantContext, kind: string, key: string, send: () => Promise<void>): Promise<void> {
   const [claimed] = await withTenant(db, ctx, (tx) =>
     tx.insert(notices).values({ businessId: ctx.businessId, kind, key }).onConflictDoNothing().returning(),
   )
-  if (claimed) await send()
+  if (!claimed) return
+  try {
+    await send()
+  } catch (error) {
+    await db.delete(notices).where(eq(notices.id, claimed.id))
+    throw error
+  }
 }
 
-async function weekly(db: Db, deps: JobDeps, ctx: TenantContext, email: string, now: Date): Promise<void> {
+type Owner = { ctx: TenantContext; email: string }
+
+async function weekly(db: Db, deps: JobDeps, { ctx, email }: Owner, now: Date): Promise<void> {
   const [business] = await withTenant(db, ctx, (tx) => tx.select().from(businesses).where(eq(businesses.id, ctx.businessId)))
   if (business.stoppedAt) return
   const today = todayIn(business.timezone, now)
@@ -54,25 +63,31 @@ async function weekly(db: Db, deps: JobDeps, ctx: TenantContext, email: string, 
     )
   }
 
-  // At the weekend: draft next week.
-  if ((weekday === 6 || weekday === 0) && deps.writer) {
+  // At the weekend: draft next week. Monday to Wednesday: catch up on anything missed.
+  const weekend = weekday === 6 || weekday === 0
+  if (!weekend && weekday > 3) return
+  const monday = weekend ? nextMonday : mondayOf(today)
+  let failed = 0
+  // At most once an hour, so an outage cannot use up the daily AI allowance.
+  if (deps.writer && (await allow(db, `weekly:${ctx.businessId}`, 1, 3_600_000, now))) {
+    const slots = slotsBetween(business, monday, 7)
     const limit = deps.weeklyLimit ? await deps.weeklyLimit(ctx) : 7
-    const slots = slotsBetween(business, nextMonday, 7).slice(0, limit)
-    const result = await draftSlots(db, { writer: deps.writer, storage: deps.storage }, ctx, { weekStart: nextMonday, slots }, now)
-    if (result.created) {
-      await once(db, ctx, 'review', nextMonday, () =>
-        mail('Your posts are ready to review', `Nothing is published until you approve it:\n${deps.appUrl}/posts`),
-      )
-    }
-    if (result.failed) {
-      await once(db, ctx, 'draft_failed', nextMonday, () =>
-        mail('Some drafts could not be written', `You can write them yourself or try again:\n${deps.appUrl}/posts`),
-      )
-    }
+    failed = (await draftSlots(db, { writer: deps.writer, storage: deps.storage }, ctx, { slots, limit }, now)).failed
+  }
+  const waiting = await listPosts(db, ctx, ['PENDING_APPROVAL', 'HELD'])
+  if (waiting.some((p) => p.source === 'weekly' && p.weekStart === monday)) {
+    await once(db, ctx, 'review', monday, () =>
+      mail('Your posts are ready to review', `Nothing is published until you approve it:\n${deps.appUrl}/posts`),
+    )
+  }
+  if (failed) {
+    await once(db, ctx, 'draft_failed', monday, () =>
+      mail('Some drafts could not be written', `You can write them yourself or try again:\n${deps.appUrl}/posts`),
+    )
   }
 }
 
-async function remind(db: Db, deps: JobDeps, ctx: TenantContext, email: string, now: Date): Promise<void> {
+async function remind(db: Db, deps: JobDeps, { ctx, email }: Owner, now: Date): Promise<void> {
   const waiting = await listPosts(db, ctx, ['PENDING_APPROVAL', 'HELD'])
   const soon = waiting.find(
     (p) => p.source === 'weekly' && p.scheduledAt > now && p.scheduledAt.getTime() - now.getTime() <= 24 * 3_600_000,
@@ -83,47 +98,67 @@ async function remind(db: Db, deps: JobDeps, ctx: TenantContext, email: string, 
   )
 }
 
-async function forBusiness(db: Db, deps: JobDeps, ctx: TenantContext, email: string, now: Date): Promise<void> {
-  await expirePosts(db, ctx, now)
-  const [connection] = await db
-    .select({ status: pageConnections.status })
+async function connectionOf(db: Db, ctx: TenantContext) {
+  const [row] = await db
+    .select({ status: pageConnections.status, connectedAt: pageConnections.connectedAt })
     .from(pageConnections)
     .where(eq(pageConnections.businessId, ctx.businessId))
-  if (connection?.status === 'needs_reconnect') {
-    await once(db, ctx, 'reconnect', todayIn('America/New_York', now).slice(0, 7), () =>
+  return row
+}
+
+const planIncludes = async (deps: JobDeps, ctx: TenantContext) => (deps.allowed ? deps.allowed(ctx) : true)
+
+/** Time-critical work: expiry, checking unknown outcomes and publishing what is due. */
+async function publishing(db: Db, deps: JobDeps, { ctx, email }: Owner, clock: () => Date): Promise<void> {
+  await expirePosts(db, ctx, clock())
+  const connection = await connectionOf(db, ctx)
+  if (!connection) return
+  if (deps.meta && deps.key) {
+    const post = { meta: deps.meta, key: deps.key, storage: deps.storage }
+    // Checking what already happened is always allowed.
+    await recoverUnknown(db, post, ctx, clock())
+    if (connection.status === 'active' && (await planIncludes(deps, ctx))) {
+      const now = clock()
+      for (const due of (await listPosts(db, ctx, ['APPROVED'])).filter((p) => p.scheduledAt <= now)) {
+        // Asked again for each post: an offer may have ended while we were working.
+        await publishPost(db, post, ctx, due.id, clock())
+      }
+    }
+  }
+  const problems = await listPosts(db, ctx, ['FAILED', 'HELD'])
+  for (const post of problems.filter((p) => p.status === 'FAILED' || p.attempts > 0)) {
+    await once(db, ctx, 'problem', `${post.id}:${post.attempts}`, () =>
+      deps.mailer.send(email, 'A post could not be published', `Please look at it:\n${deps.appUrl}/posts`),
+    )
+  }
+  if ((await connectionOf(db, ctx))?.status === 'needs_reconnect') {
+    await once(db, ctx, 'reconnect', connection.connectedAt.toISOString(), () =>
       deps.mailer.send(email, 'Reconnect your Facebook Page', `Publishing is paused until you reconnect:\n${deps.appUrl}/connect`),
     )
   }
-  if (!connection) return
-  const allowed = deps.allowed ? await deps.allowed(ctx) : true
-  if (deps.meta && deps.key) {
-    const publishing = { meta: deps.meta, key: deps.key, storage: deps.storage }
-    // Checking what already happened is always allowed.
-    await recoverUnknown(db, publishing, ctx, now)
-    if (allowed && connection.status === 'active') {
-      const due = (await listPosts(db, ctx, ['APPROVED'])).filter((p) => p.scheduledAt <= now)
-      for (const post of due) await publishPost(db, publishing, ctx, post.id, now)
-    }
-  }
-  if (!allowed) return
-  if (deps.inbox && deps.meta && deps.key) await processInbox(db, { meta: deps.meta, key: deps.key, writer: deps.writer }, ctx, now)
-  await weekly(db, deps, ctx, email, now)
-  await remind(db, deps, ctx, email, now)
 }
 
-/** One pass over every business. Safe to run as often as wanted. */
-export async function runJobs(db: Db, deps: JobDeps, now = new Date()): Promise<void> {
+/** Everything that may be slow: replies, drafts and reminders. */
+async function content(db: Db, deps: JobDeps, owner: Owner, clock: () => Date): Promise<void> {
+  const { ctx } = owner
+  if (!(await connectionOf(db, ctx)) || !(await planIncludes(deps, ctx))) return
+  if (deps.inbox && deps.meta && deps.key) {
+    await processInbox(db, { meta: deps.meta, key: deps.key, writer: deps.writer }, ctx, clock())
+  }
+  await weekly(db, deps, owner, clock())
+  await remind(db, deps, owner, clock())
+}
+
+async function forEachBusiness(db: Db, deps: JobDeps, work: (owner: Owner) => Promise<void>): Promise<void> {
   // The owner connection lists who to work for; all work on their data then runs as the tenant.
   const owners = await db
     .select({ userId: memberships.userId, businessId: memberships.businessId, email: users.email })
     .from(memberships)
     .innerJoin(users, eq(users.id, memberships.userId))
   const log = deps.log ?? console.error
-  await purgeExpired(db, now)
-  await purgeInbox(db, now)
   for (const { email, ...ctx } of owners) {
     try {
-      await forBusiness(db, deps, ctx, email, now)
+      await work({ ctx, email })
     } catch (error) {
       // The error text may hold personal data, so only its kind is logged.
       log(`Job failed for business ${ctx.businessId}: ${error instanceof Error ? error.name : 'unknown'}`)
@@ -131,3 +166,22 @@ export async function runJobs(db: Db, deps: JobDeps, now = new Date()): Promise<
   }
 }
 
+const asClock = (time?: Date | (() => Date)) => (typeof time === 'function' ? time : () => time ?? new Date())
+
+export async function runPublishing(db: Db, deps: JobDeps, time?: Date | (() => Date)): Promise<void> {
+  const clock = asClock(time)
+  await forEachBusiness(db, deps, (owner) => publishing(db, deps, owner, clock))
+}
+
+export async function runContent(db: Db, deps: JobDeps, time?: Date | (() => Date)): Promise<void> {
+  const clock = asClock(time)
+  await purgeExpired(db, clock())
+  await purgeInbox(db, clock())
+  await forEachBusiness(db, deps, (owner) => content(db, deps, owner, clock))
+}
+
+/** One pass over every business. Safe to run as often as wanted. */
+export async function runJobs(db: Db, deps: JobDeps, time?: Date | (() => Date)): Promise<void> {
+  await runPublishing(db, deps, time)
+  await runContent(db, deps, time)
+}

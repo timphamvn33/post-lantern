@@ -97,8 +97,11 @@ test('connect, draft, approve, publish, reply, and delete the account', async ({
   expect((await fakePage()).replies).toEqual([{ to: 'visitor', text: 'Yes, walk-ins are welcome.' }])
 
   // Privacy: public pages, Meta's deletion callback, then account deletion.
-  for (const path of ['/privacy', '/terms', '/manifest.webmanifest']) {
-    expect((await request.get(path)).status()).toBe(200)
+  for (const path of ['/privacy', '/terms', '/manifest.webmanifest', '/icon-192.png']) {
+    const response = await request.get(path)
+    expect(response.status()).toBe(200)
+    expect(response.headers()['x-content-type-options']).toBe('nosniff')
+    expect(response.headers()['cross-origin-resource-policy']).toBe('same-origin')
   }
   await page.getByRole('link', { name: 'Billing' }).click()
   await expect(page.getByText('Nothing is charged.')).toBeVisible()

@@ -16,6 +16,7 @@ const MAX_ATTEMPTS = 5
 const STALE_MS = 10 * 60_000
 const GIVE_UP_MS = 15 * 60_000
 
+const sameText = (a: string, b: string) => a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim()
 const mine = (ctx: TenantContext, id: string) => and(eq(posts.id, id), eq(posts.businessId, ctx.businessId))
 
 async function set(db: Db, ctx: TenantContext, id: string, values: Partial<Post>, action?: string): Promise<void> {
@@ -62,12 +63,20 @@ export async function publishPost(db: Db, deps: PublishDeps, ctx: TenantContext,
   // Offers may have ended or been removed since approval.
   const warnings = await checkText(db, ctx, post.message, now)
   if (warnings.some((w) => w.level === 'block')) {
-    await set(db, ctx, id, { status: 'HELD', warnings, approvedAt: null, approvedBy: null }, 'post.held')
+    const held = { status: 'HELD', warnings, approvedAt: null, approvedBy: null, source: 'now', scheduledAt: now }
+    await set(db, ctx, id, held, 'post.held')
     return 'held'
   }
 
+  // Back to the queue, unless the owner pressed Stop while we were sending.
+  const requeue = async (values: Partial<Post>) => {
+    const [business] = await withTenant(db, ctx, (tx) =>
+      tx.select({ stoppedAt: businesses.stoppedAt }).from(businesses).where(eq(businesses.id, ctx.businessId)),
+    )
+    await set(db, ctx, id, business.stoppedAt ? { status: 'CANCELLED', slotKey: null } : { status: 'APPROVED', ...values })
+  }
   const waitForConnection = async () => {
-    await set(db, ctx, id, { status: 'APPROVED', attempts: post.attempts - 1 })
+    await requeue({ attempts: post.attempts - 1 })
     return 'no_connection' as const
   }
   const page = await pageAccess(db, deps.key, ctx)
@@ -92,7 +101,8 @@ export async function publishPost(db: Db, deps: PublishDeps, ctx: TenantContext,
       return waitForConnection()
     }
     if (kind === 'rate' && post.attempts < MAX_ATTEMPTS) {
-      await set(db, ctx, id, { status: 'APPROVED' })
+      // Wait longer each time.
+      await requeue({ scheduledAt: new Date(now.getTime() + post.attempts * 15 * 60_000) })
       return 'retry'
     }
     const reason =
@@ -135,12 +145,12 @@ export async function recoverUnknown(db: Db, deps: PublishDeps, ctx: TenantConte
       tx.select({ id: posts.remotePostId }).from(posts).where(and(eq(posts.businessId, ctx.businessId), ne(posts.id, post.id))),
     )
     const found = remote.find(
-      (r) => r.message.trim() === post.message.trim() && r.createdAt.getTime() >= since && !taken.some((t) => t.id === r.id),
+      (r) => sameText(r.message, post.message) && r.createdAt.getTime() >= since && !taken.some((t) => t.id === r.id),
     )
     if (found) {
       await set(db, ctx, post.id, { status: 'PUBLISHED', remotePostId: found.id, publishedAt: found.createdAt, error: null }, 'post.published')
     } else if ((post.publishingAt?.getTime() ?? 0) < now.getTime() - GIVE_UP_MS) {
-      await set(db, ctx, post.id, { status: 'FAILED', error: 'It is not on your Page. Approve it again to retry.' }, 'post.failed')
+      await set(db, ctx, post.id, { status: 'FAILED', error: 'We could not find it on your Page. Check your Page before approving it again.' }, 'post.failed')
     }
   }
 }
@@ -207,13 +217,14 @@ export async function publishNow(
   deps: PublishDeps,
   ctx: TenantContext,
   id: string,
+  options: { acknowledged?: boolean; version?: string } = {},
   now = new Date(),
-): Promise<PublishResult> {
+): Promise<PublishResult | 'needs_decision' | 'changed'> {
   const post = await getPost(db, ctx, id)
   if (!post) return 'skipped'
   if (post.status !== 'APPROVED') {
-    const approval = await approvePost(db, ctx, id, { acknowledged: true }, now)
-    if (approval === 'held') return 'held'
+    const approval = await approvePost(db, ctx, id, options, now)
+    if (approval === 'held' || approval === 'needs_decision' || approval === 'changed') return approval
     if (approval !== 'approved') return 'skipped'
   }
   await withTenant(db, ctx, (tx) => tx.update(posts).set({ scheduledAt: now }).where(and(mine(ctx, id), eq(posts.status, 'APPROVED'))))

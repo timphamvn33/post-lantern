@@ -4,7 +4,7 @@ import { open, seal } from '@/crypto/secrets'
 import { audit } from '@/db/audit'
 import type { Db } from '@/db/client'
 import { isUniqueViolation } from '@/db/errors'
-import { connectSessions, pageConnections } from '@/db/schema'
+import { connectSessions, pageConnections, posts } from '@/db/schema'
 import { withTenant, type TenantContext } from '@/db/tenant'
 import { INBOX_SCOPES, MetaError, PUBLISH_SCOPES, type MetaClient } from './client'
 
@@ -49,7 +49,12 @@ async function readPending(db: Db, key: Buffer, ctx: TenantContext, now: Date) {
       .from(connectSessions)
       .where(and(eq(connectSessions.businessId, ctx.businessId), gt(connectSessions.expiresAt, now))),
   )
-  return row ? pending.parse(JSON.parse(open(row.payload, ctx.businessId, key))) : null
+  if (!row) return null
+  try {
+    return pending.parse(JSON.parse(open(row.payload, ctx.businessId, key)))
+  } catch {
+    return null
+  }
 }
 
 export async function pendingPages(db: Db, key: Buffer, ctx: TenantContext, now = new Date()) {
@@ -63,7 +68,7 @@ export async function choosePage(
   ctx: TenantContext,
   pageId: string,
   options: { inbox?: boolean; now?: Date } = {},
-): Promise<'connected' | 'expired' | 'taken'> {
+): Promise<'connected' | 'connected_no_inbox' | 'expired' | 'taken'> {
   const held = await readPending(db, key, ctx, options.now ?? new Date())
   const page = held?.pages.find((p) => p.id === pageId)
   if (!held || !page) return 'expired'
@@ -77,8 +82,23 @@ export async function choosePage(
     status: 'active',
     connectedAt: new Date(),
   }
+  // The person choosing has just proved they manage this Page, so a dead link elsewhere gives way.
+  await db
+    .delete(pageConnections)
+    .where(and(eq(pageConnections.pageId, page.id), eq(pageConnections.status, 'needs_reconnect'), ne(pageConnections.businessId, ctx.businessId)))
   try {
     await withTenant(db, ctx, async (tx) => {
+      const [previous] = await tx
+        .select({ pageId: pageConnections.pageId })
+        .from(pageConnections)
+        .where(eq(pageConnections.businessId, ctx.businessId))
+      // Approval was for the old Page.
+      if (previous && previous.pageId !== page.id) {
+        await tx
+          .update(posts)
+          .set({ status: 'PENDING_APPROVAL', approvedAt: null, approvedBy: null })
+          .where(and(eq(posts.businessId, ctx.businessId), eq(posts.status, 'APPROVED')))
+      }
       await tx.insert(pageConnections).values(row).onConflictDoUpdate({ target: pageConnections.businessId, set: row })
       await tx.delete(connectSessions).where(eq(connectSessions.businessId, ctx.businessId))
       await audit(tx, { ...ctx, action: 'page.connected', targetId: page.id })
@@ -87,7 +107,14 @@ export async function choosePage(
     if (isUniqueViolation(error)) return 'taken'
     throw error
   }
-  if (options.inbox) await meta.subscribePage(page.id, page.accessToken)
+  if (options.inbox) {
+    try {
+      await meta.subscribePage(page.id, page.accessToken)
+    } catch (error) {
+      if (!(error instanceof MetaError)) throw error
+      return 'connected_no_inbox'
+    }
+  }
   return 'connected'
 }
 
@@ -107,7 +134,13 @@ export async function pageAccess(db: Db, key: Buffer, ctx: TenantContext) {
     tx.select().from(pageConnections).where(eq(pageConnections.businessId, ctx.businessId)),
   )
   if (!row || row.status !== 'active') return null
-  return { pageId: row.pageId, token: open(row.pageToken, ctx.businessId, key) }
+  try {
+    return { pageId: row.pageId, token: open(row.pageToken, ctx.businessId, key) }
+  } catch {
+    // The key changed: the stored token is useless until the owner connects again.
+    await markNeedsReconnect(db, ctx)
+    return null
+  }
 }
 
 export async function markNeedsReconnect(db: Db, ctx: TenantContext): Promise<void> {
@@ -130,9 +163,8 @@ export async function disconnect(db: Db, meta: MetaClient | null, key: Buffer, c
     if (others.length === 0) {
       try {
         await meta.revoke(row.fbUserId, open(row.userToken, ctx.businessId, key), [...INBOX_SCOPES, ...PUBLISH_SCOPES].reverse())
-      } catch (error) {
-        // Our copy of the tokens is deleted whatever Facebook answers.
-        if (!(error instanceof MetaError)) throw error
+      } catch {
+        // Our copy of the tokens is deleted whatever Facebook answers, readable or not.
       }
     }
   }

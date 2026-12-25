@@ -13,6 +13,11 @@ export type Tx = PgTransaction<PgQueryResultHKT, typeof schema, ExtractTablesWit
 const holder = globalThis as unknown as { fbAutopilotDb?: Db }
 
 export function getDb(): Db {
-  holder.fbAutopilotDb ??= drizzle(new Pool({ connectionString: getEnv().DATABASE_URL }), { schema })
+  if (!holder.fbAutopilotDb) {
+    const pool = new Pool({ connectionString: getEnv().DATABASE_URL })
+    // An idle connection dropped by the server would otherwise end the process.
+    pool.on('error', (error) => console.error(`Database connection lost: ${error.name}`))
+    holder.fbAutopilotDb = drizzle(pool, { schema })
+  }
   return holder.fbAutopilotDb
 }

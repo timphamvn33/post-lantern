@@ -9,6 +9,7 @@ export function proxy(request: NextRequest) {
     isDev ? "style-src 'self' 'unsafe-inline'" : `style-src 'self' 'nonce-${nonce}'`,
     "img-src 'self' blob: data:",
     "object-src 'none'",
+    "worker-src 'self'",
     "base-uri 'self'",
     // Connecting a Page sends a form to this app, which forwards to Facebook's login.
     "form-action 'self' https://www.facebook.com https://checkout.stripe.com https://billing.stripe.com",

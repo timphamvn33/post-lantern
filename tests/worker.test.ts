@@ -95,9 +95,12 @@ describe('the worker', () => {
     const b = await makeBusiness(db, 'b@example.com')
     await finishLogin(db, meta, key, b, 'code', 'uri', thursday)
     await choosePage(db, meta, key, b, 'page-2', { now: thursday })
-    let calls = 0
+    const allowed = async (ctx: TenantContext) => {
+      if (ctx.businessId === a.businessId) throw new Error('boom a@example.com')
+      return true
+    }
     const errors: string[] = []
-    await runJobs(db, { ...deps, log: (l) => errors.push(l), allowed: async () => { if (calls++ === 0) throw new Error('boom a@example.com'); return true } }, saturday)
+    await runJobs(db, { ...deps, log: (l) => errors.push(l), allowed }, saturday)
     expect((await waiting()).length + (await listPosts(db, b, ['PENDING_APPROVAL'])).length).toBe(3)
     expect(errors.join()).not.toContain('@')
   })

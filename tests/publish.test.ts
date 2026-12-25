@@ -163,10 +163,10 @@ describe('publishing', () => {
     const post = await approved()
     for (let i = 0; i < 4; i++) {
       meta.failNext('publishText', 'rate')
-      expect(await publish(post.id)).toBe('retry')
+      expect(await publish(post.id, later(i * 2 * HOUR))).toBe('retry')
     }
     meta.failNext('publishText', 'rate')
-    expect(await publish(post.id)).toBe('failed')
+    expect(await publish(post.id, later(9 * HOUR))).toBe('failed')
   })
 })
 
@@ -235,9 +235,9 @@ describe('pause, expiry and published posts', () => {
 describe('publish now and the facts shown', () => {
   test('approves and sends a later post at once, but never a held one', async () => {
     const post = await make(undefined, { scheduledAt: later(HOUR) })
-    expect(await publishNow(db, deps, a, post.id, now)).toBe('published')
+    expect(await publishNow(db, deps, a, post.id, {}, now)).toBe('published')
     const held = await make('Only $1 today.')
-    expect(await publishNow(db, deps, a, held.id, now)).toBe('held')
+    expect(await publishNow(db, deps, a, held.id, {}, now)).toBe('held')
     expect(meta.state.posts).toHaveLength(1)
   })
   test('shows the facts a draft relies on', () => {

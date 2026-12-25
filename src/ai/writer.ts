@@ -24,7 +24,7 @@ export type WriteRequest = {
 
 export type Review = {
   /** Checkable statements in the text. `factNumber` points into the facts given, or is null if none supports it. */
-  claims: { quote: string; factNumber: number | null }[]
+  claims: { quote: string; support: 'fact' | 'business' | 'none'; factNumber: number | null }[]
   faces: boolean
   children: boolean
 }

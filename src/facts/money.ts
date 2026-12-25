@@ -33,3 +33,5 @@ export function isActive(
   }
   return (!fact.startsOn || fact.startsOn <= today) && (!fact.endsOn || fact.endsOn >= today)
 }
+
+export const dollars = (cents: number | null) => (cents === null ? undefined : `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`)

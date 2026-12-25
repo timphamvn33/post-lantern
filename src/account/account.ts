@@ -1,11 +1,12 @@
 import { randomBytes } from 'node:crypto'
 import { and, eq, inArray, isNull, lt, or } from 'drizzle-orm'
+import { PAID } from '@/billing/billing'
 import { AI_CONSENT_VERSION } from '@/business/consent'
 import { audit } from '@/db/audit'
 import type { Db } from '@/db/client'
 import {
-  businesses, connectSessions, consents, dataDeletions, inboxItems, loginTokens, optOuts, pageConnections, photos,
-  rateEvents, sessions, users,
+  businesses, connectSessions, consents, dataDeletions, inboxItems, loginTokens, optOuts, pageConnections,
+  rateEvents, sessions, subscriptions, users,
 } from '@/db/schema'
 import { withTenant, type TenantContext } from '@/db/tenant'
 import type { MetaClient } from '@/meta/client'
@@ -23,10 +24,15 @@ export type DeleteDeps = {
 /** Deletes the business, the sign-in and the photo files. It cannot be undone. */
 export async function deleteAccount(db: Db, deps: DeleteDeps, ctx: TenantContext): Promise<'deleted' | 'billing'> {
   // First, so nobody is billed for an account that no longer exists.
-  if (deps.cancelSubscription && !(await deps.cancelSubscription(ctx.businessId))) return 'billing'
+  if (deps.cancelSubscription) {
+    if (!(await deps.cancelSubscription(ctx.businessId))) return 'billing'
+  } else {
+    // Billing is switched off here, so a live subscription cannot be cancelled.
+    const [paid] = await db.select().from(subscriptions).where(eq(subscriptions.businessId, ctx.businessId))
+    if (paid && PAID.includes(paid.status)) return 'billing'
+  }
   await disconnect(db, deps.meta, deps.key, ctx)
 
-  const files = await db.select({ key: photos.storageKey }).from(photos).where(eq(photos.businessId, ctx.businessId))
   // The restricted role cannot delete a business, so this uses the owner connection.
   await db.transaction(async (tx) => {
     const [user] = await tx.select({ email: users.email }).from(users).where(eq(users.id, ctx.userId))
@@ -37,7 +43,8 @@ export async function deleteAccount(db: Db, deps: DeleteDeps, ctx: TenantContext
       await tx.delete(users).where(eq(users.id, ctx.userId))
     }
   })
-  for (const file of files) await deps.storage.delete(file.key)
+  // The whole folder, so nothing is left behind if a file is missed or one delete fails.
+  await deps.storage.deleteAll(ctx.businessId)
   return 'deleted'
 }
 

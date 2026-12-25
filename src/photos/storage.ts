@@ -6,6 +6,8 @@ export interface PhotoStorage {
   put(key: string, data: Buffer): Promise<void>
   get(key: string): Promise<Buffer>
   delete(key: string): Promise<void>
+  /** Removes every file in one business's folder. */
+  deleteAll(folder: string): Promise<void>
 }
 
 export function localStorage(dataDir: string): PhotoStorage {
@@ -26,6 +28,9 @@ export function localStorage(dataDir: string): PhotoStorage {
     },
     async delete(key) {
       await rm(path(key), { force: true })
+    },
+    async deleteAll(folder) {
+      await rm(path(folder), { recursive: true, force: true, maxRetries: 3 })
     },
   }
 }

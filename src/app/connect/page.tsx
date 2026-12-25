@@ -9,6 +9,7 @@ import { disconnectPage, selectPage } from './actions'
 const MESSAGES: Record<string, string> = {
   choose: 'Choose the Page to post to.',
   connected: 'Your Page is connected.',
+  connected_no_inbox: 'Your Page is connected, but comments and messages could not be turned on. Connect again to retry.',
   disconnected: 'Disconnected. We deleted the Facebook access we held.',
   cancelled: 'Facebook was not connected.',
   expired: 'That took too long. Please try again.',
@@ -29,7 +30,7 @@ export default async function ConnectPage({ searchParams }: { searchParams: Prom
     <main>
       <Nav />
       <h1>Facebook Page</h1>
-      {status && MESSAGES[status] && <p role="status">{MESSAGES[status]}</p>}
+      {status && Object.hasOwn(MESSAGES, status) && <p role="status">{MESSAGES[status]}</p>}
       {env.META_FAKE && <p className="note">Practice mode: a pretend Facebook. Nothing is sent to Facebook.</p>}
 
       {connection && (

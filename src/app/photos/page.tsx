@@ -1,4 +1,6 @@
+import { getProfile } from '@/business/profile'
 import { getDb } from '@/db/client'
+import { listPosts } from '@/posts/posts'
 import { listPhotos } from '@/photos/photos'
 import { requireBusiness } from '@/web/current-user'
 import { Nav } from '../nav'
@@ -15,14 +17,22 @@ const MESSAGES: Record<string, string> = {
 }
 
 export default async function PhotosPage({ searchParams }: { searchParams: Promise<{ status?: string }> }) {
-  const photos = await listPhotos(getDb(), await requireBusiness())
+  const ctx = await requireBusiness()
+  const [photos, profile, used] = await Promise.all([
+    listPhotos(getDb(), ctx),
+    getProfile(getDb(), ctx),
+    listPosts(getDb(), ctx, ['PENDING_APPROVAL', 'APPROVED', 'HELD', 'PUBLISHED']),
+  ])
+  const unused = photos.filter((p) => !used.some((post) => post.photoId === p.id)).length
   const { status } = await searchParams
   return (
     <main>
       <Nav />
       <h1>Photos</h1>
-      {status && MESSAGES[status] && <p role="status">{MESSAGES[status]}</p>}
-      {photos.length < 3 && <p>Add at least 3 photos for one week of posts.</p>}
+      {status && Object.hasOwn(MESSAGES, status) && <p role="status">{MESSAGES[status]}</p>}
+      {unused < (profile?.postingDays.length ?? 3) && (
+        <p>{unused === 0 ? 'No unused photos are left.' : `Only ${unused} unused photo(s) left.`} Add more for next week.</p>
+      )}
       <form action="/api/photos" method="post" encType="multipart/form-data">
         <p><label>Photo <input type="file" name="photo" accept="image/jpeg,image/png,image/webp" required /></label></p>
         <p>

@@ -18,7 +18,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
     <main>
       <Nav />
       <h1>Account and privacy</h1>
-      {status && MESSAGES[status] && <p role="status">{MESSAGES[status]}</p>}
+      {status && Object.hasOwn(MESSAGES, status) && <p role="status">{MESSAGES[status]}</p>}
       <section>
         <h2>AI writing</h2>
         <p>{AI_CONSENT_TEXT}</p>

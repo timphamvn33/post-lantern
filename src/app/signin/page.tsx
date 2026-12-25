@@ -13,7 +13,7 @@ export default async function SignInPage({ searchParams }: { searchParams: Promi
   return (
     <main>
       <h1>Sign in</h1>
-      {status && MESSAGES[status] && <p role="status">{MESSAGES[status]}</p>}
+      {status && Object.hasOwn(MESSAGES, status) && <p role="status">{MESSAGES[status]}</p>}
       <form action={sendLink}>
         <label htmlFor="email">Email</label>{' '}
         <input id="email" name="email" type="email" autoComplete="email" required />{' '}

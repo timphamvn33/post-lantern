@@ -29,7 +29,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
     <main>
       <Nav />
       <h1>Comments and messages</h1>
-      {status && MESSAGES[status] && <p role="status">{MESSAGES[status]}</p>}
+      {status && Object.hasOwn(MESSAGES, status) && <p role="status">{MESSAGES[status]}</p>}
       <form action={setAutoReply}>
         <p>
           Automatic replies are <strong>{profile!.autoReply ? 'on' : 'off'}</strong>. When on, only simple questions about hours,

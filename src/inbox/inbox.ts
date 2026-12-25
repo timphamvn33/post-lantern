@@ -7,7 +7,7 @@ import { audit } from '@/db/audit'
 import type { Db } from '@/db/client'
 import { businesses, facts, inboxItems, optOuts, pageConnections } from '@/db/schema'
 import { withTenant, type TenantContext } from '@/db/tenant'
-import { isActive } from '@/facts/money'
+import { dollars, isActive } from '@/facts/money'
 import { MetaError, type MetaClient } from '@/meta/client'
 import { markNeedsReconnect, pageAccess } from '@/meta/connect'
 import { checkText } from '@/posts/posts'
@@ -114,7 +114,7 @@ async function deliver(
   const page = await pageAccess(db, deps.key, ctx)
   if (!page) return 'no_connection'
   const claimed = await withTenant(db, ctx, (tx) =>
-    tx.update(inboxItems).set({ status: 'sending', draft: text }).where(and(mine(ctx, item.id), inArray(inboxItems.status, from))).returning(),
+    tx.update(inboxItems).set({ status: 'sending', draft: text, sentAt: now }).where(and(mine(ctx, item.id), inArray(inboxItems.status, from))).returning(),
   )
   if (claimed.length === 0) return 'not_found'
   try {
@@ -169,10 +169,16 @@ async function draftFor(db: Db, deps: InboxDeps, ctx: TenantContext, item: Inbox
   )
   if (OPT_OUT.test(item.body) || optedOut) {
     await withTenant(db, ctx, (tx) => tx.insert(optOuts).values({ businessId: ctx.businessId, senderId: item.senderId }).onConflictDoNothing())
-    return update(db, ctx, item.id, { status: 'dismissed', reason: 'This person asked not to get replies.' })
+    await update(db, ctx, item.id, { status: 'dismissed', reason: 'This person asked not to get replies.' })
+    return
   }
 
-  const review = (reason: string, draft = '') => update(db, ctx, item.id, { status: 'needs_review', reason, draft })
+  // Only while it is still new: the owner may have answered it in the meantime.
+  const review = async (reason: string, draft = '') => {
+    await withTenant(db, ctx, (tx) =>
+      tx.update(inboxItems).set({ status: 'needs_review', reason, draft }).where(and(mine(ctx, item.id), eq(inboxItems.status, 'new'))),
+    )
+  }
   if (!deps.writer || !(await hasConsent(db, ctx, 'ai_processing'))) return review('Write the reply yourself.')
   if (!(await allow(db, `reply:${ctx.businessId}`, AI_REPLIES_PER_DAY, 86_400_000, now))) return review('Daily AI limit reached.')
 
@@ -180,18 +186,18 @@ async function draftFor(db: Db, deps: InboxDeps, ctx: TenantContext, item: Inbox
   const known = await withTenant(db, ctx, (tx) =>
     tx.select().from(facts).where(eq(facts.businessId, ctx.businessId)).orderBy(asc(facts.createdAt)),
   )
+  const given = known
+    .filter((f) => isActive(f, business.timezone, now))
+    .map((f) => ({
+      kind: f.kind, label: f.label, detail: f.detail,
+      price: dollars(f.amountCents), dollarsOff: dollars(f.amountOffCents),
+      percentOff: f.percentOff ?? undefined, startsOn: f.startsOn ?? undefined, endsOn: f.endsOn ?? undefined,
+    }))
   let reply
   try {
     reply = await deps.writer.reply({
       business,
-      facts: known
-        .filter((f) => isActive(f, business.timezone, now))
-        .map((f) => ({
-          kind: f.kind, label: f.label, detail: f.detail,
-          price: f.amountCents === null ? undefined : `$${f.amountCents / 100}`,
-          dollarsOff: f.amountOffCents === null ? undefined : `$${f.amountOffCents / 100}`,
-          percentOff: f.percentOff ?? undefined, startsOn: f.startsOn ?? undefined, endsOn: f.endsOn ?? undefined,
-        })),
+      facts: given,
       kind: item.kind as 'comment' | 'message',
       text: item.body,
     })
@@ -202,7 +208,14 @@ async function draftFor(db: Db, deps: InboxDeps, ctx: TenantContext, item: Inbox
 
   const warnings = await checkText(db, ctx, reply.reply, now)
   const safe =
-    business.autoReply && reply.sure && AUTO_CATEGORIES.includes(reply.category) && warnings.length === 0 && !windowClosed(item, now)
+    business.autoReply &&
+    !business.stoppedAt &&
+    reply.sure &&
+    AUTO_CATEGORIES.includes(reply.category) &&
+    warnings.length === 0 &&
+    // Any number at all must be one the owner wrote.
+    numbers(reply.reply).every((n) => numbers(`${business.hours} ${business.description} ${business.services} ${JSON.stringify(given)}`).includes(n)) &&
+    !windowClosed(item, now)
   if (!safe) return review(warnings[0]?.text ?? 'Check this reply before it is sent.', reply.reply)
   if (!(await allow(db, `auto:${ctx.businessId}:${item.senderId}`, AUTO_PER_SENDER_PER_DAY, 86_400_000, now))) {
     return review('This person already got several automatic replies today.', reply.reply)
@@ -211,8 +224,23 @@ async function draftFor(db: Db, deps: InboxDeps, ctx: TenantContext, item: Inbox
   if (sent === 'no_connection') await review('Reconnect your Page to send replies.', reply.reply)
 }
 
+const numbers = (text: string): string[] => text.match(/\d+/g) ?? []
+
 /** Drafts, and where allowed sends, replies for new comments and messages. */
 export async function processInbox(db: Db, deps: InboxDeps, ctx: TenantContext, now = new Date()): Promise<void> {
+  // A send that never reported back may or may not have gone.
+  await withTenant(db, ctx, (tx) =>
+    tx
+      .update(inboxItems)
+      .set({ status: 'unknown', reason: 'The send was interrupted. Check your Page before replying again.' })
+      .where(
+        and(
+          eq(inboxItems.businessId, ctx.businessId),
+          eq(inboxItems.status, 'sending'),
+          lt(inboxItems.sentAt, new Date(now.getTime() - 10 * 60_000)),
+        ),
+      ),
+  )
   const fresh = await withTenant(db, ctx, (tx) =>
     tx
       .select()

@@ -22,7 +22,11 @@ const storage = () => localStorage(getEnv().DATA_DIR)
 const field = (form: FormData, name: string) => String(form.get(name) ?? '')
 const message = (form: FormData) => field(form, 'message').replaceAll('\r\n', '\n').trim().slice(0, 5000)
 /** What the owner saw and ticked. */
-const decision = (form: FormData) => ({ acknowledged: form.get('acknowledged') === 'on', version: field(form, 'version') })
+const decision = (form: FormData) => ({
+  acknowledged: form.get('acknowledged') === 'on',
+  version: field(form, 'version'),
+  message: form.has('message') ? message(form) : undefined,
+})
 const planMissing = async (ctx: TenantContext) => billing() !== null && !(await planAllows(getDb(), ctx))
 const done = (status: string): never => redirect(`/posts?status=${status}`)
 

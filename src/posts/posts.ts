@@ -130,19 +130,28 @@ export async function approvePost(
   db: Db,
   ctx: TenantContext,
   id: string,
-  options: { acknowledged?: boolean; version?: string },
+  options: { acknowledged?: boolean; version?: string; message?: string },
   now = new Date(),
 ): Promise<ApproveResult> {
-  const post = await getPost(db, ctx, id)
+  let post = await getPost(db, ctx, id)
   if (!post || !['PENDING_APPROVAL', 'HELD', 'FAILED'].includes(post.status)) return 'not_found'
   if (options.version !== undefined && options.version !== postVersion(post)) return 'changed'
+  let acknowledged = options.acknowledged
+  // The words on screen are the ones being approved, so changes not yet saved are saved first.
+  if (options.message !== undefined && options.message !== post.message) {
+    const seen = new Set(post.warnings.map((w) => w.text))
+    if (!(await editPost(db, ctx, id, { message: options.message }, now))) return 'not_found'
+    post = (await getPost(db, ctx, id))!
+    // The tick was for the warnings that were shown, not for ones the new words raise.
+    acknowledged &&= post.warnings.every((w) => seen.has(w.text))
+  }
   const retry = post.status === 'FAILED'
   if (!retry && post.scheduledAt.getTime() < now.getTime() - LATE_LIMIT_MS) return 'too_late'
 
   const warnings = await recheck(db, ctx, post, now)
   const result: ApproveResult = blocked(warnings)
     ? 'held'
-    : warnings.length > 0 && !options.acknowledged
+    : warnings.length > 0 && !acknowledged
       ? 'needs_decision'
       : 'approved'
 

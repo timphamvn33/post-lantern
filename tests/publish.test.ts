@@ -69,6 +69,20 @@ describe('approval', () => {
     expect(await publish(post.id)).toBe('published')
   })
 
+  test('approving with changed words approves those words', async () => {
+    const post = await make('Fresh color for the season.')
+    expect(await approvePost(db, a, post.id, { message: 'Fresh color for spring.' }, now)).toBe('approved')
+    expect(await getPost(db, a, post.id)).toMatchObject({ status: 'APPROVED', message: 'Fresh color for spring.' })
+  })
+
+  test('a tick given for the old words does not cover a new warning', async () => {
+    const post = await make('Gel manicures are $30.')
+    const changed = { message: 'Gel manicures are $1.', acknowledged: true }
+    expect(await approvePost(db, a, post.id, changed, now)).toBe('needs_decision')
+    expect(await getPost(db, a, post.id)).toMatchObject({ status: 'PENDING_APPROVAL', message: 'Gel manicures are $1.' })
+    expect(await approvePost(db, a, post.id, { acknowledged: true }, now)).toBe('approved')
+  })
+
   test('a post with no text is still held', async () => {
     const post = await make('   ')
     expect(await status(post.id)).toBe('HELD')

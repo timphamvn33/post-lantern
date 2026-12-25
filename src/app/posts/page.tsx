@@ -100,39 +100,39 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
   )
   const id = (post: Post) => <input type="hidden" name="id" value={post.id} />
 
+  // Browsers that cannot size a text box to its words get a row for about every 32 characters.
+  const rows = (text: string) => Math.max(4, text.split('\n').reduce((n, line) => n + Math.max(1, Math.ceil(line.length / 32)), 0))
+
   const editor = (post: Post) => {
+    const approvable = post.status !== 'APPROVED' && post.status !== 'UNKNOWN'
     return (
       <li key={post.id} className="card">
         {head(post)}
         {picture(post)}
+        {/* One form, so that approving takes the words as they are on screen. */}
         <form action={save}>
           {id(post)}
-          <label>Text<textarea name="message" defaultValue={post.message} rows={4} maxLength={2000} key={post.message} /></label>
-          <button type="submit">Save changes</button>
-        </form>
-        {post.error && <p role="alert">{post.error}</p>}
-        {post.warnings.length > 0 && (
-          <ul className="warnings">
-            {post.warnings.map((w, i) => (
-              <li key={i}>{w.level === 'block' ? 'Held: ' : 'Check: '}{w.text}</li>
-            ))}
-          </ul>
-        )}
-        {post.status !== 'APPROVED' && post.status !== 'UNKNOWN' && (
-          <form action={approve}>
-            {id(post)}
-            <input type="hidden" name="version" value={postVersion(post)} />
-            {post.warnings.some((w) => w.level === 'warn') && (
-              <label><input type="checkbox" name="acknowledged" /> I have checked the warnings</label>
+          <input type="hidden" name="version" value={postVersion(post)} />
+          <label>Text<textarea name="message" defaultValue={post.message} rows={rows(post.message)} maxLength={2000} key={post.message} /></label>
+          {post.error && <p role="alert">{post.error}</p>}
+          {post.warnings.length > 0 && (
+            <ul className="warnings">
+              {post.warnings.map((w, i) => (
+                <li key={i}>{w.level === 'block' ? 'Held: ' : 'Check: '}{w.text}</li>
+              ))}
+            </ul>
+          )}
+          {approvable && post.warnings.some((w) => w.level === 'warn') && (
+            <label><input type="checkbox" name="acknowledged" /> I have checked the warnings</label>
+          )}
+          <div className="row">
+            {approvable && <button type="submit" formAction={approve}>{post.status === 'FAILED' ? 'Approve again' : 'Approve'}</button>}
+            {approvable && connection && !post.warnings.some((w) => w.level === 'block') && (
+              <button type="submit" formAction={sendNow}>Publish now</button>
             )}
-            <div className="row">
-              <button type="submit">{post.status === 'FAILED' ? 'Approve again' : 'Approve'}</button>
-              {connection && !post.warnings.some((w) => w.level === 'block') && (
-                <button type="submit" formAction={sendNow}>Publish now</button>
-              )}
-            </div>
-          </form>
-        )}
+            <button type="submit" className="quiet">Save changes</button>
+          </div>
+        </form>
         {post.status !== 'UNKNOWN' && post.status !== 'PUBLISHING' && (
           <div className="row">
             <form action={rewrite}>{id(post)}<button type="submit" className="quiet">Write it again</button></form>
@@ -164,6 +164,36 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
         <form action={stopAll} className="plain">
           <button type="submit" className="quiet">Stop posting and cancel everything waiting</button>
         </form>
+      )}
+
+      <section>
+        <h2>Waiting for you ({waiting.length})</h2>
+        <div className="row">
+          <form action={draftWeekNow}><button type="submit" className={waiting.length ? 'quiet' : undefined}>Draft the coming week</button></form>
+          {waiting.some((p) => p.warnings.length === 0) && (
+            <form action={approveClean}>
+              {waiting.filter((p) => p.warnings.length === 0).map((p) => (
+                <input key={p.id} type="hidden" name="post" value={`${p.id}:${postVersion(p)}`} />
+              ))}
+              <button type="submit">Approve all without warnings</button>
+            </form>
+          )}
+        </div>
+        <ul className="cards">{waiting.map(editor)}</ul>
+      </section>
+
+      {problems.length > 0 && (
+        <section>
+          <h2>Needs attention</h2>
+          <ul className="cards">{problems.map(editor)}</ul>
+        </section>
+      )}
+
+      {scheduled.length > 0 && (
+        <section>
+          <h2>Approved and scheduled</h2>
+          <ul className="cards">{scheduled.map(editor)}</ul>
+        </section>
       )}
 
       <section>
@@ -241,36 +271,6 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
           <button type="submit">Add draft</button>
         </form>
       </section>
-
-      <section>
-        <h2>Waiting for you ({waiting.length})</h2>
-        <div className="row">
-          <form action={draftWeekNow}><button type="submit" className={waiting.length ? 'quiet' : undefined}>Draft the coming week</button></form>
-          {waiting.some((p) => p.warnings.length === 0) && (
-            <form action={approveClean}>
-              {waiting.filter((p) => p.warnings.length === 0).map((p) => (
-                <input key={p.id} type="hidden" name="post" value={`${p.id}:${postVersion(p)}`} />
-              ))}
-              <button type="submit">Approve all without warnings</button>
-            </form>
-          )}
-        </div>
-        <ul className="cards">{waiting.map(editor)}</ul>
-      </section>
-
-      {problems.length > 0 && (
-        <section>
-          <h2>Needs attention</h2>
-          <ul className="cards">{problems.map(editor)}</ul>
-        </section>
-      )}
-
-      {scheduled.length > 0 && (
-        <section>
-          <h2>Approved and scheduled</h2>
-          <ul className="cards">{scheduled.map(editor)}</ul>
-        </section>
-      )}
 
       {expired.length > 0 && (
         <section>

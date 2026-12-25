@@ -216,7 +216,7 @@ export async function publishNow(
   deps: PublishDeps,
   ctx: TenantContext,
   id: string,
-  options: { acknowledged?: boolean; version?: string } = {},
+  options: { acknowledged?: boolean; version?: string; message?: string } = {},
   now = new Date(),
 ): Promise<PublishResult | 'needs_decision' | 'changed'> {
   const post = await getPost(db, ctx, id)

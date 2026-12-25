@@ -61,6 +61,16 @@ test('connect, draft, approve, publish, reply, and delete the account', async ({
 
   await page.getByRole('button', { name: 'Draft the coming week' }).click()
   await expect(page.getByRole('status')).toHaveText('New drafts are ready.')
+  // Words changed and approved in one step, without saving first.
+  const draft = page.locator('li.card').first()
+  const box = draft.getByLabel('Text')
+  const words = `My own words. ${'See you soon at the shop. '.repeat(30)}`.trim()
+  await box.fill(words)
+  expect(await box.evaluate((el) => el.scrollHeight - el.clientHeight), 'the whole draft shows').toBeLessThanOrEqual(1)
+  await draft.getByRole('button', { name: 'Approve', exact: true }).click()
+  await expect(page.getByRole('status')).toHaveText('Approved.')
+  const scheduled = page.locator('section', { has: page.getByRole('heading', { name: 'Approved and scheduled' }) })
+  await expect(scheduled.getByLabel('Text')).toHaveValue(words)
   await page.getByRole('button', { name: 'Approve all without warnings' }).click()
   await expect(page.getByRole('heading', { name: 'Approved and scheduled' })).toBeVisible()
   expect((await fakePage()).posts).toHaveLength(0)

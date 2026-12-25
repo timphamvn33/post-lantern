@@ -53,6 +53,24 @@ async function image(photo: Buffer) {
   return { type: 'image' as const, source: { type: 'base64' as const, media_type: 'image/jpeg' as const, data: small.toString('base64') } }
 }
 
+/** A line for the server log. The error's own text is only searched, never printed: it can quote the request. */
+function explain(error: unknown): string {
+  if (error instanceof Anthropic.APIConnectionError) return 'AI request failed. Could not reach Anthropic: check the internet connection.'
+  if (!(error instanceof Anthropic.APIError)) {
+    return `AI request failed (${error instanceof Error ? error.name : 'unknown'}): the answer could not be read.`
+  }
+  const { status } = error
+  const hint =
+    /credit balance/i.test(error.message) ? 'The account has no credit: add some under Billing in the Claude Console.'
+    : status === 401 ? 'The key was rejected: check ANTHROPIC_API_KEY.'
+    : status === 403 ? 'This key is not allowed to do that: check its workspace in the Claude Console.'
+    : status === 404 ? `This account cannot use the model ${MODEL}.`
+    : status === 429 ? 'Too many requests, or the spending limit is reached.'
+    : status !== undefined && status >= 500 ? 'Anthropic is having trouble: try again in a few minutes.'
+    : 'Anthropic refused the request.'
+  return `AI request failed: ${status} ${error.type ?? 'unknown'}. ${hint}`
+}
+
 export function claudeWriter(apiKey: string, client = new Anthropic({ apiKey, timeout: 90_000, maxRetries: 1 })): Writer {
   async function ask<T extends z.ZodType>(system: string, schema: T, text: string, photo: Buffer | null): Promise<z.infer<T>> {
     const content = [...(photo ? [await image(photo)] : []), { type: 'text' as const, text }]
@@ -68,6 +86,7 @@ export function claudeWriter(apiKey: string, client = new Anthropic({ apiKey, ti
         fallbacks: 'default',
       })
     } catch (error) {
+      console.error(explain(error))
       if (error instanceof Anthropic.APIError) throw new WriterError('unavailable')
       throw new WriterError('unusable')
     }

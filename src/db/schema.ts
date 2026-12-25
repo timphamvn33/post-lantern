@@ -1,4 +1,4 @@
-import { date, integer, pgTable, serial, text, timestamp, unique, uuid, index } from 'drizzle-orm/pg-core'
+import { boolean, date, index, integer, jsonb, pgTable, serial, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core'
 
 const id = () => uuid('id').primaryKey().defaultRandom()
 const time = (name: string) => timestamp(name, { withTimezone: true })
@@ -43,6 +43,8 @@ export const businesses = pgTable('businesses', {
   topics: text('topics').array().notNull().default([]),
   postingDays: integer('posting_days').array().notNull().default([1, 3, 5]),
   postingTime: text('posting_time').notNull().default('10:00'),
+  stoppedAt: time('stopped_at'),
+  autoReply: boolean('auto_reply').notNull().default(false),
   createdAt: createdAt(),
 })
 
@@ -106,4 +108,96 @@ export const auditLogs = pgTable('audit_logs', {
   action: text('action').notNull(),
   targetId: text('target_id'),
   at: time('at').notNull().defaultNow(),
+})
+
+export type Warning = { level: 'block' | 'warn'; code: string; text: string }
+
+export const pageConnections = pgTable('page_connections', {
+  businessId: businessId().primaryKey(),
+  pageId: text('page_id').notNull().unique(),
+  pageName: text('page_name').notNull(),
+  pageToken: text('page_token').notNull(),
+  userToken: text('user_token').notNull(),
+  fbUserId: text('fb_user_id').notNull(),
+  status: text('status').notNull().default('active'),
+  connectedAt: time('connected_at').notNull().defaultNow(),
+})
+
+// Held for a few minutes between Facebook's redirect and the owner choosing a Page.
+export const connectSessions = pgTable('connect_sessions', {
+  businessId: businessId().primaryKey(),
+  payload: text('payload').notNull(),
+  expiresAt: time('expires_at').notNull(),
+})
+
+export const posts = pgTable(
+  'posts',
+  {
+    id: id(),
+    businessId: businessId(),
+    source: text('source').notNull(),
+    weekStart: date('week_start'),
+    slotKey: text('slot_key'),
+    status: text('status').notNull().default('DRAFT'),
+    message: text('message').notNull(),
+    photoId: uuid('photo_id').references(() => photos.id, { onDelete: 'set null' }),
+    scheduledAt: time('scheduled_at').notNull(),
+    warnings: jsonb('warnings').$type<Warning[]>().notNull().default([]),
+    photoFlag: boolean('photo_flag').notNull().default(false),
+    approvedAt: time('approved_at'),
+    approvedBy: uuid('approved_by'),
+    remotePostId: text('remote_post_id'),
+    error: text('error'),
+    attempts: integer('attempts').notNull().default(0),
+    publishingAt: time('publishing_at'),
+    publishedAt: time('published_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [unique('posts_business_slot').on(t.businessId, t.slotKey), index('posts_due').on(t.status, t.scheduledAt)],
+)
+
+// One row per email already sent, so a restarted worker does not send it twice.
+export const notices = pgTable(
+  'notices',
+  { id: id(), businessId: businessId(), kind: text('kind').notNull(), key: text('key').notNull(), at: createdAt() },
+  (t) => [unique('notices_once').on(t.businessId, t.kind, t.key)],
+)
+
+export const inboxItems = pgTable(
+  'inbox_items',
+  {
+    id: id(),
+    businessId: businessId(),
+    kind: text('kind').notNull(),
+    externalId: text('external_id').notNull().unique(),
+    senderId: text('sender_id').notNull(),
+    body: text('body').notNull(),
+    draft: text('draft').notNull().default(''),
+    status: text('status').notNull().default('new'),
+    reason: text('reason').notNull().default(''),
+    receivedAt: time('received_at').notNull(),
+    sentAt: time('sent_at'),
+  },
+  (t) => [index('inbox_status').on(t.status, t.receivedAt)],
+)
+
+export const optOuts = pgTable(
+  'opt_outs',
+  { id: id(), businessId: businessId(), senderId: text('sender_id').notNull() },
+  (t) => [unique('opt_outs_once').on(t.businessId, t.senderId)],
+)
+
+export const subscriptions = pgTable('subscriptions', {
+  businessId: businessId().primaryKey(),
+  customerId: text('customer_id').notNull().unique(),
+  subscriptionId: text('subscription_id'),
+  plan: text('plan'),
+  status: text('status').notNull().default('none'),
+  periodEnd: time('period_end'),
+})
+
+// Proof that a Facebook data deletion request was handled. No personal data.
+export const dataDeletions = pgTable('data_deletions', {
+  code: text('code').primaryKey(),
+  at: createdAt(),
 })

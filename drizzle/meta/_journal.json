@@ -22,6 +22,20 @@
       "when": 1798172645038,
       "tag": "0002_sad_warbird",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798174192148,
+      "tag": "0003_luxuriant_wendell_rand",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798174203760,
+      "tag": "0004_tenant_rls_stage2",
+      "breakpoints": true
     }
   ]
 }

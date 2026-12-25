@@ -2,7 +2,10 @@ import { randomUUID } from 'node:crypto'
 import { eq, sql } from 'drizzle-orm'
 import { beforeEach, describe, expect, test } from 'vitest'
 import type { Db } from '@/db/client'
-import { auditLogs, businesses, consents, facts, locations, memberships, photos, users } from '@/db/schema'
+import {
+  auditLogs, businesses, connectSessions, consents, dataDeletions, facts, inboxItems, locations, memberships, notices,
+  optOuts, pageConnections, photos, posts, subscriptions, users,
+} from '@/db/schema'
 import { withTenant, type TenantContext } from '@/db/tenant'
 import { createTestDb } from '../test/helpers/db'
 
@@ -94,5 +97,45 @@ describe('tenant isolation', () => {
   test('the role does not stick after the transaction', async () => {
     await withTenant(db, a, (tx) => tx.select().from(facts))
     expect(await db.select().from(facts)).toHaveLength(2)
+  })
+})
+
+describe('isolation of the later tables', () => {
+  async function seedLater(ctx: TenantContext, key: string) {
+    await withTenant(db, ctx, async (tx) => {
+      const b = { businessId: ctx.businessId }
+      await tx.insert(pageConnections).values({ ...b, pageId: key, pageName: key, pageToken: 'x', userToken: 'x', fbUserId: key })
+      await tx.insert(connectSessions).values({ ...b, payload: 'x', expiresAt: new Date() })
+      await tx.insert(posts).values({ ...b, source: 'now', message: key, scheduledAt: new Date() })
+      await tx.insert(notices).values({ ...b, kind: 'k', key })
+      await tx.insert(inboxItems).values({ ...b, kind: 'comment', externalId: key, senderId: 's', body: 'b', receivedAt: new Date() })
+      await tx.insert(optOuts).values({ ...b, senderId: 's' })
+    })
+  }
+
+  test('a tenant reads and changes only its own rows', async () => {
+    await seedLater(a, 'a')
+    await seedLater(b, 'b')
+    for (const table of [pageConnections, connectSessions, posts, notices, inboxItems, optOuts]) {
+      const rows = await withTenant(db, a, (tx) => tx.select().from(table))
+      expect(rows.map((r) => r.businessId)).toEqual([a.businessId])
+    }
+    await withTenant(db, a, (tx) => tx.delete(posts))
+    expect(await withTenant(db, b, (tx) => tx.select().from(posts))).toHaveLength(1)
+  })
+
+  test('a tenant cannot write a row for another business', async () => {
+    await expect(
+      withTenant(db, a, (tx) =>
+        tx.insert(posts).values({ businessId: b.businessId, source: 'now', message: 'x', scheduledAt: new Date() }),
+      ),
+    ).rejects.toThrow()
+  })
+
+  test('the restricted role cannot grant itself a subscription or read deletions', async () => {
+    await expect(
+      withTenant(db, a, (tx) => tx.insert(subscriptions).values({ businessId: a.businessId, customerId: 'c', status: 'active' })),
+    ).rejects.toThrow()
+    await expect(withTenant(db, a, (tx) => tx.select().from(dataDeletions))).rejects.toThrow()
   })
 })

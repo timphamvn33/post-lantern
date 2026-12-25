@@ -12,6 +12,7 @@ import { Nav } from '../nav'
 import {
   approve, removePhoto, saveSchedule, approveClean, cancel, changeOnPage, createNow, deleteOnPage, draftWeekNow, rewrite, save, sendNow, startAgain, stopAll,
 } from './actions'
+import { AiSubmit } from './ai-submit'
 
 const MESSAGES: Record<string, string> = {
   created: 'Draft added. Approve it when you are happy.',
@@ -144,7 +145,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
         </form>
         {post.status !== 'UNKNOWN' && post.status !== 'PUBLISHING' && (
           <div className="row">
-            <form action={rewrite}>{id(post)}<button type="submit" className="quiet">Write it again</button></form>
+            <form action={rewrite}>{id(post)}<AiSubmit className="quiet">Write it again</AiSubmit></form>
             <form action={cancel}>{id(post)}<button type="submit" className="quiet">Remove</button></form>
           </div>
         )}
@@ -178,7 +179,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
       <section>
         <h2>Waiting for you ({waiting.length})</h2>
         <div className="row">
-          <form action={draftWeekNow}><button type="submit" className={waiting.length ? 'quiet' : undefined}>Draft the coming week</button></form>
+          <form action={draftWeekNow}><AiSubmit className={waiting.length ? 'quiet' : undefined}>Draft the coming week</AiSubmit></form>
           {waiting.some((p) => p.warnings.length === 0) && (
             <form action={approveClean}>
               {waiting.filter((p) => p.warnings.length === 0).map((p) => (
@@ -251,7 +252,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
           {getWriter() !== null && (
             <label><input type="checkbox" name="draft" defaultChecked /> Let the AI write a post about this photo</label>
           )}
-          <button type="submit">Upload</button>
+          <AiSubmit plain checkbox="draft">Upload</AiSubmit>
         </form>
         <ul className="grid">
           {photos.map((p) => (
@@ -280,7 +281,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
             </select>
           </label>
           <label><input type="checkbox" name="useAi" defaultChecked={getWriter() !== null} /> Let the AI write it from my notes</label>
-          <button type="submit">Add draft</button>
+          <AiSubmit checkbox="useAi">Add draft</AiSubmit>
         </form>
       </section>
 

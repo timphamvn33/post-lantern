@@ -7,5 +7,6 @@ import type { NextConfig } from 'next'
 const envFile = join(homedir(), '.fb-autopilot', '.env')
 if (existsSync(envFile)) process.loadEnvFile(envFile)
 
-const config: NextConfig = { poweredByHeader: false }
+// The development badge sits over buttons in the bottom-left corner.
+const config: NextConfig = { poweredByHeader: false, devIndicators: false }
 export default config

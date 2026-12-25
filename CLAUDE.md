@@ -1,4 +1,4 @@
-# FB Autopilot MVP
+# PostLantern MVP
 
 AI-assisted Facebook Page automation SaaS for local businesses:
 - Users upload a photo pool, set a business profile, recurring topic, and daily schedule.

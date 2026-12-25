@@ -1,4 +1,4 @@
-# FB Autopilot
+# PostLantern
 
 Drafts Facebook Page posts for a local business from its own photos, prices and offers. The owner
 approves each week's drafts; approved posts are published on schedule.

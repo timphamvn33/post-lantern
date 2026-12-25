@@ -8,7 +8,7 @@ const display = Chakra_Petch({ subsets: ['latin'], weight: ['600', '700'], varia
 const body = Inter({ subsets: ['latin'], variable: '--font-body' })
 
 export const metadata = {
-  title: 'FB Autopilot',
+  title: 'PostLantern',
   icons: { icon: '/icon-192.png', apple: '/apple-touch-icon.png' },
 }
 export const viewport = { width: 'device-width', initialScale: 1, themeColor: '#07070f' }

@@ -7,7 +7,7 @@ export default async function Home() {
   return (
     <main className="hero">
       <p className="kicker">For local businesses</p>
-      <h1>FB Autopilot</h1>
+      <h1>PostLantern</h1>
       <p className="lead">Posts for your business Page, written from your own photos and offers. Nothing is published until you approve it.</p>
       <p><Link href="/signin" className="cta">Sign in</Link></p>
       <div className="steps">

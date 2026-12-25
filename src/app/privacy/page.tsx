@@ -1,6 +1,6 @@
 import { getEnv } from '@/env'
 
-export const metadata = { title: 'Privacy policy - FB Autopilot' }
+export const metadata = { title: 'Privacy policy - PostLantern' }
 
 export default function PrivacyPage() {
   const contact = getEnv().SUPPORT_EMAIL

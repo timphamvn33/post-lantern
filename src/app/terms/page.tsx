@@ -1,4 +1,4 @@
-export const metadata = { title: 'Terms - FB Autopilot' }
+export const metadata = { title: 'Terms - PostLantern' }
 
 export default function TermsPage() {
   return (

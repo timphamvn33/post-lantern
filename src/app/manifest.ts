@@ -3,8 +3,8 @@ import type { MetadataRoute } from 'next'
 /** Lets owners add the app to a phone's home screen. */
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: 'FB Autopilot',
-    short_name: 'Autopilot',
+    name: 'PostLantern',
+    short_name: 'PostLantern',
     description: 'Keep your business Facebook Page active.',
     start_url: '/posts',
     display: 'standalone',

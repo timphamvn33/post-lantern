@@ -15,7 +15,7 @@ export function Nav() {
   ]
   return (
     <nav>
-      <span className="brand">FB Autopilot</span>
+      <span className="brand">PostLantern</span>
       <NavLinks links={links} />
       <form action={signOut}>
         <button type="submit">Sign out</button>

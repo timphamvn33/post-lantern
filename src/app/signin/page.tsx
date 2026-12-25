@@ -12,7 +12,7 @@ export default async function SignInPage({ searchParams }: { searchParams: Promi
   const { status } = await searchParams
   return (
     <main className="narrow">
-      <p className="kicker">FB Autopilot</p>
+      <p className="kicker">PostLantern</p>
       <h1>Sign in</h1>
       {status && Object.hasOwn(MESSAGES, status) && <p role="status">{MESSAGES[status]}</p>}
       <form action={sendLink}>

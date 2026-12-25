@@ -1,47 +1,9 @@
-import { readdir, readFile } from 'node:fs/promises'
-import { join } from 'node:path'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 import sharp from 'sharp'
-
-async function signInLink(email: string): Promise<string> {
-  const outbox = join(process.env.E2E_DATA_DIR!, 'outbox')
-  for (let attempt = 0; attempt < 50; attempt++) {
-    for (const file of await readdir(outbox).catch(() => [])) {
-      const mail = JSON.parse(await readFile(join(outbox, file), 'utf8'))
-      if (mail.to === email) return mail.url
-    }
-    await new Promise((r) => setTimeout(r, 200))
-  }
-  throw new Error('No sign-in email')
-}
-
-async function signIn(page: Page, email: string) {
-  await page.goto('/signin')
-  await page.getByLabel('Email').fill(email)
-  await page.getByRole('button', { name: 'Email me a link' }).click()
-  await expect(page.getByRole('status')).toHaveText('Check your email for a sign-in link.')
-  const link = await signInLink(email)
-  // Opening the link, as an email scanner would, must not use it up.
-  await page.goto(link)
-  await page.goto(link)
-  await expect(page.getByText(email)).toBeVisible()
-  // Many people double-click.
-  await page.getByRole('button', { name: 'Sign in' }).dblclick()
-  await expect(page.getByRole('heading', { name: 'Set up your business' })).toBeVisible()
-}
-
-async function setUp(page: Page, name: string) {
-  await page.getByLabel('Business name').fill(name)
-  await page.getByLabel(/I agree that my business details/).check()
-  await page.getByLabel(/My business is not in/).check()
-  await page.getByRole('button', { name: 'Save' }).click()
-  await expect(page.getByRole('heading', { name: 'Your business' })).toBeVisible()
-}
+import { setUp, signIn, watchForProblems } from './helpers'
 
 test('an owner sets up a business, and another cannot see its photo', async ({ page, browser }) => {
-  const problems: string[] = []
-  page.on('console', (m) => { if (m.type() === 'error') { problems.push(m.text()); console.log('BROWSER', m.text().slice(0, 900)) } })
-  page.on('pageerror', (e) => problems.push(e.message))
+  const problems = watchForProblems(page)
   const run = Date.now()
 
   const response = await page.goto('/signin')

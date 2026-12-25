@@ -18,6 +18,7 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "e2e": "bash scripts/e2e.sh",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "check": "pnpm typecheck && pnpm lint && pnpm test && pnpm build && pnpm audit --prod"

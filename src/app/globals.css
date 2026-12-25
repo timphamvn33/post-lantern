@@ -8,8 +8,10 @@
   --line: light-dark(#d8dade, #2c2e33);
   --ink: light-dark(#1c1e21, #e9eaee);
   --muted: light-dark(#5a606b, #a2a7b0);
-  --accent: light-dark(#0866d8, #22e6ff);
-  --on-accent: light-dark(#ffffff, #000000);
+  /* Blue for text and edges, and a deeper one behind white button words. */
+  --accent: light-dark(#0866d8, #1f9cf0);
+  --fill: light-dark(#0866d8, #007acc);
+  --on-accent: #ffffff;
   --green: light-dark(#17692f, #7ee29a);
   --amber: light-dark(#855300, #ffc857);
   --red: light-dark(#bb2233, #ff8095);
@@ -36,7 +38,7 @@ nav form { margin: 0; }
   color: var(--muted); background: var(--card); text-decoration: none; font-size: 0.9rem; font-weight: 600;
 }
 .tabs a:hover { color: var(--ink); border-color: var(--accent); }
-.tabs a[aria-current='page'] { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
+.tabs a[aria-current='page'] { color: var(--on-accent); background: var(--fill); border-color: var(--fill); }
 
 /* Forms */
 label { display: block; margin: 0.75rem 0; font-weight: 600; font-size: 0.95rem; }
@@ -52,7 +54,7 @@ input[type='file']::file-selector-button {
 }
 button {
   min-height: 2.75rem; padding: 0.55rem 1.2rem; font: inherit; font-weight: 700; cursor: pointer;
-  color: var(--on-accent); background: var(--accent); border: 1px solid var(--accent); border-radius: 0.6rem;
+  color: var(--on-accent); background: var(--fill); border: 1px solid var(--fill); border-radius: 0.6rem;
 }
 button:hover { filter: brightness(1.1); }
 button.quiet, nav button { color: var(--ink); background: var(--card); border-color: var(--line); font-weight: 600; }
@@ -108,7 +110,7 @@ ul.grid img { width: 100%; aspect-ratio: 1; object-fit: cover; }
 .lead { font-size: 1.15rem; color: var(--muted); max-width: 32rem; }
 .cta {
   display: inline-block; margin: 0.5rem 0 1.5rem; padding: 0.8rem 1.8rem; border-radius: 0.6rem; font-weight: 700;
-  color: var(--on-accent); background: var(--accent); text-decoration: none;
+  color: var(--on-accent); background: var(--fill); text-decoration: none;
 }
 .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: 0.75rem; }
 .steps .panel strong { display: block; color: var(--accent); }

@@ -41,5 +41,5 @@ export async function confirmSignIn(form: FormData) {
   // A second click finds the link used, although the first one already signed this browser in.
   const user = result ?? (await currentUser()) ?? redirect('/signin?status=bad_link')
   if (result) await setSessionCookie(result.sessionToken)
-  redirect((await findBusinessId(user.userId)) ? '/settings' : '/setup')
+  redirect((await findBusinessId(user.userId)) ? '/posts' : '/setup')
 }

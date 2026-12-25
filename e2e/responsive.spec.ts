@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { setUp, signIn, watchForProblems } from './helpers'
 
-const PAGES = ['/posts', '/inbox', '/connect', '/settings', '/facts', '/photos', '/billing', '/account']
+const PAGES = ['/posts', '/inbox', '/connect', '/facts', '/photos', '/billing', '/account']
 const sideways = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
 const shot = async (page: Page, name: string) => {
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}.png`, fullPage: true })

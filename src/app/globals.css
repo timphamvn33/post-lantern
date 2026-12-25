@@ -89,7 +89,7 @@ ul.cards { list-style: none; padding: 0; }
 li.card, fieldset, section > form, main > form:not(nav form, .plain), .panel {
   background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 1rem 1.15rem; margin: 0 0 1rem;
 }
-li.card form, fieldset + button { background: none; }
+li.card form { background: none; }
 fieldset legend { padding: 0 0.4rem; color: var(--accent); }
 img { max-width: 100%; height: auto; border-radius: 0.6rem; border: 1px solid var(--line); }
 ul.grid { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: 0.75rem; }
@@ -134,6 +134,10 @@ ul.grid img { width: 100%; aspect-ratio: 1; object-fit: cover; }
 .columns > [role='status'] { column-span: all; }
 .panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr)); gap: 0 1.5rem; align-items: start; }
 fieldset { min-width: 0; }
+.days { display: flex; flex-wrap: wrap; column-gap: 1.25rem; border: 0; padding: 0; margin: 0; }
+section > form > .days { background: none; border: 0; padding: 0; margin: 0; }
+.days label { margin: 0.4rem 0; }
+.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr)); gap: 0 1rem; margin-bottom: 0.75rem; }
 input[type='file'] { max-width: 100%; }
 @media (min-width: 40rem) {
   ul.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(24rem, 100%), 1fr)); gap: 1rem; align-items: start; }

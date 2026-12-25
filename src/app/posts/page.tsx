@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { getProfile } from '@/business/profile'
+import { DAY_NAMES, TONES, US_TIMEZONES } from '@/business/options'
 import { getDb } from '@/db/client'
 import { getEnv } from '@/env'
 import { listFacts } from '@/facts/facts'
@@ -10,7 +11,7 @@ import { listPosts, postVersion, type Post } from '@/posts/posts'
 import { requireBusiness } from '@/web/current-user'
 import { Nav } from '../nav'
 import {
-  approve, approveClean, cancel, changeOnPage, createNow, deleteOnPage, draftWeekNow, rewrite, save, sendNow, startAgain, stopAll,
+  approve, saveSchedule, approveClean, cancel, changeOnPage, createNow, deleteOnPage, draftWeekNow, rewrite, save, sendNow, startAgain, stopAll,
 } from './actions'
 
 const MESSAGES: Record<string, string> = {
@@ -35,6 +36,9 @@ const MESSAGES: Record<string, string> = {
   empty: 'Write something first.',
   no_ai: 'The AI writer is not available. You can write the post yourself.',
   ai_failed: 'The AI could not write this one. Try again or write it yourself.',
+  schedule_saved: 'Schedule saved.',
+  schedule_days: 'Choose at least one posting day.',
+  schedule_invalid: 'Check the posting time and time zone, then save again.',
   stopped: 'Posting is stopped. Nothing will be published.',
   changed: 'This post changed after you opened the page. Read it again, then approve.',
   no_plan: 'Choose a plan under Billing first.',
@@ -149,6 +153,37 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
           <button type="submit" className="quiet">Stop posting and cancel everything waiting</button>
         </form>
       )}
+
+      <section>
+        <h2>Posting schedule</h2>
+        {/* The key redraws the fields with what was saved. */}
+        <form action={saveSchedule} key={JSON.stringify([profile!.tone, profile!.postingDays, profile!.postingTime, profile!.timezone])}>
+          <fieldset className="days">
+            <legend>Posting days</legend>
+            {DAY_NAMES.map((day, i) => (
+              <label key={day}>
+                <input type="checkbox" name="postingDays" value={i} defaultChecked={profile!.postingDays.includes(i)} /> {day}
+              </label>
+            ))}
+          </fieldset>
+          <div className="fields">
+            <label>Posting time<input type="time" name="postingTime" defaultValue={profile!.postingTime} required /></label>
+            <label>
+              Time zone
+              <select name="timezone" defaultValue={profile!.timezone}>
+                {US_TIMEZONES.map((t) => <option key={t}>{t}</option>)}
+              </select>
+            </label>
+            <label>
+              Tone
+              <select name="tone" defaultValue={profile!.tone}>
+                {TONES.map((t) => <option key={t}>{t}</option>)}
+              </select>
+            </label>
+          </div>
+          <button type="submit">Save schedule</button>
+        </form>
+      </section>
 
       <section>
         <h2>Add a post now</h2>

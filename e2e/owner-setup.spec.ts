@@ -18,6 +18,22 @@ test('an owner sets up a business, and another cannot see its photo', async ({ p
   await expect(page.getByLabel('Business name')).toHaveValue('Rose Nails')
   await setUp(page, 'Rose Nails')
 
+  // The schedule is set on the Posts page; there is no separate business page.
+  await expect(page.getByRole('link', { name: 'Business', exact: true })).toHaveCount(0)
+  const schedule = page.locator('section', { has: page.getByRole('heading', { name: 'Posting schedule' }) })
+  await schedule.getByLabel('Tone').selectOption('playful')
+  await schedule.getByLabel('Tuesday').check()
+  await schedule.getByLabel('Posting time').fill('14:30')
+  await schedule.getByRole('button', { name: 'Save schedule' }).click()
+  await expect(page.getByRole('status')).toHaveText('Schedule saved.')
+  await page.reload()
+  await expect(schedule.getByLabel('Tone')).toHaveValue('playful')
+  await expect(schedule.getByLabel('Tuesday')).toBeChecked()
+  await expect(schedule.getByLabel('Posting time')).toHaveValue('14:30')
+  for (const day of ['Monday', 'Tuesday', 'Wednesday', 'Friday']) await schedule.getByLabel(day).uncheck()
+  await schedule.getByRole('button', { name: 'Save schedule' }).click()
+  await expect(page.getByRole('status')).toHaveText('Choose at least one posting day.')
+
   await page.getByRole('link', { name: 'Prices and offers' }).click()
   await page.getByLabel('Kind').selectOption('discount')
   await page.getByLabel('Name').fill('New year offer')

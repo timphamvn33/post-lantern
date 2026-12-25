@@ -8,7 +8,7 @@ import { getEnv } from '@/env'
 import { todayIn } from '@/facts/money'
 import type { TenantContext } from '@/db/tenant'
 import { localStorage } from '@/photos/storage'
-import { getProfile } from '@/business/profile'
+import { getProfile, updateSchedule } from '@/business/profile'
 import { draftSlots, rewritePost, writeNow } from '@/posts/draft'
 import { approveAll, approvePost, cancelPost, editPost, startPosting, stopPosting } from '@/posts/posts'
 import { editPublished, publishNow, removePublished } from '@/posts/publish'
@@ -23,6 +23,17 @@ const message = (form: FormData) => field(form, 'message').replaceAll('\r\n', '\
 const decision = (form: FormData) => ({ acknowledged: form.get('acknowledged') === 'on', version: field(form, 'version') })
 const planMissing = async (ctx: TenantContext) => billing() !== null && !(await planAllows(getDb(), ctx))
 const done = (status: string): never => redirect(`/posts?status=${status}`)
+
+export async function saveSchedule(form: FormData) {
+  const ctx = await requireBusiness()
+  const result = await updateSchedule(getDb(), ctx, {
+    tone: field(form, 'tone'),
+    timezone: field(form, 'timezone'),
+    postingDays: form.getAll('postingDays').map(Number),
+    postingTime: field(form, 'postingTime'),
+  })
+  done(result.ok ? 'schedule_saved' : result.errors.postingDays ? 'schedule_days' : 'schedule_invalid')
+}
 
 export async function createNow(form: FormData) {
   const ctx = await requireBusiness()

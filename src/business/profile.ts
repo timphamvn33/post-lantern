@@ -14,10 +14,10 @@ export { BUSINESS_TYPES }
 const RESTRICTED_MESSAGE = 'We cannot accept alcohol, cannabis, medical or financial businesses yet.'
 const text = (max: number) => z.string().trim().max(max, `Use at most ${max} characters`).default('')
 
-export const profileSchema = z
+const fields = z
   .object({
     name: z.string().trim().min(1, 'Enter your business name').max(80, 'Use at most 80 characters'),
-    type: z.enum(BUSINESS_TYPES, { error: 'Choose a business type' }),
+    type: z.enum(BUSINESS_TYPES, { error: 'Choose a business type' }).default('other'),
     description: text(500),
     services: text(1000),
     hours: text(300),
@@ -32,13 +32,14 @@ export const profileSchema = z
       .default([1, 3, 5]),
     postingTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use a time like 10:00').default('10:00'),
   })
-  .superRefine((p, ctx) => {
-    const found = findRestricted(p)
-    if (found) {
-      const message = `${RESTRICTED_MESSAGE} If yours is not one, reword "${found.word}" in ${found.field}.`
-      ctx.addIssue({ code: 'custom', path: ['type'], message })
-    }
-  })
+
+export const profileSchema = fields.superRefine((p, ctx) => {
+  const found = findRestricted(p)
+  if (found) {
+    const message = `${RESTRICTED_MESSAGE} If yours is not one, reword "${found.word}" in ${found.field}.`
+    ctx.addIssue({ code: 'custom', path: ['type'], message })
+  }
+})
 
 export type Profile = z.infer<typeof profileSchema>
 export type SaveResult = { ok: true; businessId: string } | { ok: false; errors: Record<string, string> }
@@ -85,8 +86,11 @@ export async function createBusiness(
   return { ok: true, businessId: ctx.businessId }
 }
 
-export async function updateProfile(db: Db, ctx: TenantContext, input: unknown): Promise<SaveResult> {
-  const parsed = profileSchema.safeParse(input)
+const scheduleSchema = fields.pick({ tone: true, timezone: true, postingDays: true, postingTime: true })
+
+/** When and how to post. Nothing else about the business changes. */
+export async function updateSchedule(db: Db, ctx: TenantContext, input: unknown): Promise<SaveResult> {
+  const parsed = scheduleSchema.safeParse(input)
   if (!parsed.success) return { ok: false, errors: errorsOf(parsed.error) }
   await withTenant(db, ctx, async (tx) => {
     await tx.update(businesses).set(parsed.data).where(eq(businesses.id, ctx.businessId))

@@ -27,6 +27,8 @@ test('connect, draft, approve, publish, reply, and delete the account', async ({
   await page.getByRole('link', { name: 'Facebook Page' }).click()
   await page.getByRole('button', { name: 'Connect Facebook Page' }).click()
   await page.getByLabel('Demo Page', { exact: true }).check()
+  // A button after a box of choices once lost its color, leaving white words on white.
+  await expect(page.getByRole('button', { name: 'Use this Page' })).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
   await page.getByRole('button', { name: 'Use this Page' }).click()
   await expect(page.getByRole('status')).toHaveText('Your Page is connected.')
 

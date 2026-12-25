@@ -4,15 +4,11 @@ import { findBusinessId, requireUser } from '@/web/current-user'
 import { ProfileForm, type FormValues } from '../profile-form'
 import { setUp } from './actions'
 
-const EMPTY: FormValues = {
-  name: '', type: 'salon', description: '', services: '', hours: '', tone: 'friendly',
-  timezone: 'America/New_York', topics: '', postingDays: [1, 3, 5], postingTime: '10:00',
-  aiConsent: false, notRestricted: false,
-}
+const EMPTY: FormValues = { name: '', timezone: 'America/New_York', aiConsent: false, notRestricted: false }
 
 export default async function SetupPage() {
   const { userId } = await requireUser()
-  if (await findBusinessId(userId)) redirect('/settings')
+  if (await findBusinessId(userId)) redirect('/posts')
   return (
     <main>
       <h1>Set up your business</h1>

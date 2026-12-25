@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { beforeEach, expect, test } from 'vitest'
 import { hasConsent } from '@/business/consent'
 import { isRestricted } from '@/business/eligibility'
-import { createBusiness, getProfile, updateProfile } from '@/business/profile'
+import { createBusiness, getProfile, updateSchedule } from '@/business/profile'
 import type { Db } from '@/db/client'
 import { auditLogs, businesses, consents, locations, users } from '@/db/schema'
 import { createTestDb } from '../test/helpers/db'
@@ -79,9 +79,11 @@ test('consent, location and audit rows are written with the business', async () 
 
 test('profile can be updated, but not into a restricted trade', async () => {
   const ctx = await created()
-  expect(await updateProfile(db, ctx, { ...profile, hours: 'Mon-Sat 9-7' })).toMatchObject({ ok: true })
-  expect((await getProfile(db, ctx))!.hours).toBe('Mon-Sat 9-7')
-  expect(await updateProfile(db, ctx, { ...profile, services: 'cbd oils' })).toMatchObject({ ok: false })
+  const schedule = { tone: 'playful', timezone: 'America/Denver', postingDays: [2, 4], postingTime: '14:30' }
+  // Only the schedule changes, whatever else is sent along.
+  expect(await updateSchedule(db, ctx, { ...schedule, name: 'Other name' })).toMatchObject({ ok: true })
+  expect(await getProfile(db, ctx)).toMatchObject({ ...schedule, name: 'Rose Nails' })
+  expect(await updateSchedule(db, ctx, { ...schedule, postingDays: [] })).toMatchObject({ ok: false })
 })
 
 test.each([

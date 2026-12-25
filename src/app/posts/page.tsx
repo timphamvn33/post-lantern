@@ -1,0 +1,193 @@
+import Link from 'next/link'
+import { getProfile } from '@/business/profile'
+import { getDb } from '@/db/client'
+import { getEnv } from '@/env'
+import { listFacts } from '@/facts/facts'
+import { getConnection } from '@/meta/connect'
+import { listPhotos } from '@/photos/photos'
+import { usedFacts } from '@/posts/check'
+import { listPosts, type Post } from '@/posts/posts'
+import { requireBusiness } from '@/web/current-user'
+import { Nav } from '../nav'
+import {
+  approve, approveClean, cancel, changeOnPage, createNow, deleteOnPage, draftWeekNow, rewrite, save, sendNow, startAgain, stopAll,
+} from './actions'
+
+const MESSAGES: Record<string, string> = {
+  created: 'Draft added. Approve it when you are happy.',
+  drafted: 'New drafts are ready.',
+  nothing_to_draft: 'There is nothing new to draft for the coming week.',
+  approved: 'Approved.',
+  needs_decision: 'Read the warnings, then tick the box to approve.',
+  held: 'This post says something we cannot match to your prices and offers. Change the words, or add it under Prices and offers.',
+  too_late: 'Its time has passed.',
+  saved: 'Saved. It needs approval again.',
+  cancelled: 'Removed.',
+  published: 'Published to your Page.',
+  retry: 'Facebook is busy. We will try again shortly.',
+  unknown: 'Facebook did not answer. We will check your Page before doing anything else.',
+  failed: 'Facebook refused the post.',
+  skipped: 'Not sent. Check whether posting is stopped.',
+  expired: 'Its time has passed.',
+  updated_on_page: 'Updated on your Page.',
+  deleted_on_page: 'Deleted from your Page.',
+  no_connection: 'Connect your Facebook Page first.',
+  empty: 'Write something first.',
+  no_ai: 'The AI writer is not available. You can write the post yourself.',
+  ai_failed: 'The AI could not write this one. Try again or write it yourself.',
+  stopped: 'Posting is stopped. Nothing will be published.',
+  started: 'Posting is on again.',
+  not_found: 'That post can no longer be changed.',
+}
+
+const WAITING = ['PENDING_APPROVAL', 'HELD', 'DRAFT']
+
+export default async function PostsPage({ searchParams }: { searchParams: Promise<{ status?: string }> }) {
+  const ctx = await requireBusiness()
+  const db = getDb()
+  const [profile, connection, facts, photos, waiting, scheduled, problems, published] = await Promise.all([
+    getProfile(db, ctx),
+    getConnection(db, ctx),
+    listFacts(db, ctx),
+    listPhotos(db, ctx),
+    listPosts(db, ctx, WAITING),
+    listPosts(db, ctx, ['APPROVED', 'PUBLISHING']),
+    listPosts(db, ctx, ['FAILED', 'UNKNOWN']),
+    listPosts(db, ctx, ['PUBLISHED'], true),
+  ])
+  const { status } = await searchParams
+  const when = new Intl.DateTimeFormat('en-US', {
+    timeZone: profile!.timezone, weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit',
+  })
+
+  const picture = (post: Post) =>
+    post.photoId && (
+      // Private route: the image optimiser would fetch it without the session.
+      // eslint-disable-next-line @next/next/no-img-element
+      <img src={`/api/photos/${post.photoId}`} alt="Photo for this post" width={200} />
+    )
+  const id = (post: Post) => <input type="hidden" name="id" value={post.id} />
+
+  const editor = (post: Post) => {
+    const relies = usedFacts(post.message, facts)
+    return (
+      <li key={post.id} className="card">
+        <p><strong>{when.format(post.scheduledAt)}</strong></p>
+        {picture(post)}
+        <form action={save}>
+          {id(post)}
+          <label>Text<textarea name="message" defaultValue={post.message} rows={4} maxLength={2000} key={post.message} /></label>
+          <button type="submit">Save changes</button>
+        </form>
+        {relies.length > 0 && <p className="note">Uses: {relies.map((f) => f.label).join(', ')}</p>}
+        {post.error && <p role="alert">{post.error}</p>}
+        {post.warnings.length > 0 && (
+          <ul className="warnings">
+            {post.warnings.map((w, i) => (
+              <li key={i}>{w.level === 'block' ? 'Held: ' : 'Check: '}{w.text}</li>
+            ))}
+          </ul>
+        )}
+        {post.status !== 'APPROVED' && post.status !== 'UNKNOWN' && (
+          <form action={approve}>
+            {id(post)}
+            {post.warnings.some((w) => w.level === 'warn') && (
+              <label><input type="checkbox" name="acknowledged" /> I have checked the warnings</label>
+            )}
+            <button type="submit">{post.status === 'FAILED' ? 'Approve again' : 'Approve'}</button>
+          </form>
+        )}
+        <div className="row">
+          {connection && !post.warnings.some((w) => w.level === 'block') && (
+            <form action={sendNow}>{id(post)}<button type="submit">Publish now</button></form>
+          )}
+          <form action={rewrite}>{id(post)}<button type="submit" className="quiet">Write it again</button></form>
+          <form action={cancel}>{id(post)}<button type="submit" className="quiet">Remove</button></form>
+        </div>
+      </li>
+    )
+  }
+
+  return (
+    <main>
+      <Nav />
+      <h1>Posts</h1>
+      {status && MESSAGES[status] && <p role="status">{MESSAGES[status]}</p>}
+      {getEnv().AI_FAKE && <p className="note">Practice mode: drafts are samples, not written by AI.</p>}
+      {!connection && <p>No Facebook Page yet. <Link href="/connect">Connect your Page</Link>.</p>}
+      {profile!.stoppedAt ? (
+        <form action={startAgain}>
+          <p role="alert">Posting is stopped.</p>
+          <button type="submit">Start posting again</button>
+        </form>
+      ) : (
+        <form action={stopAll}>
+          <button type="submit" className="quiet">Stop posting and cancel everything waiting</button>
+        </form>
+      )}
+
+      <section>
+        <h2>Add a post now</h2>
+        <form action={createNow}>
+          <label>Your words, or notes for the AI<textarea name="message" rows={3} maxLength={2000} /></label>
+          <label>
+            Photo
+            <select name="photoId" defaultValue="">
+              <option value="">No photo</option>
+              {photos.map((p, i) => (
+                <option key={p.id} value={p.id}>Photo {photos.length - i}, added {when.format(p.createdAt)}</option>
+              ))}
+            </select>
+          </label>
+          <label><input type="checkbox" name="useAi" /> Let the AI write it from my notes</label>
+          <button type="submit">Add draft</button>
+        </form>
+      </section>
+
+      <section>
+        <h2>Waiting for you ({waiting.length})</h2>
+        <div className="row">
+          <form action={draftWeekNow}><button type="submit">Draft the coming week</button></form>
+          {waiting.some((p) => p.warnings.length === 0) && (
+            <form action={approveClean}><button type="submit">Approve all without warnings</button></form>
+          )}
+        </div>
+        <ul className="cards">{waiting.map(editor)}</ul>
+      </section>
+
+      {problems.length > 0 && (
+        <section>
+          <h2>Needs attention</h2>
+          <ul className="cards">{problems.map(editor)}</ul>
+        </section>
+      )}
+
+      {scheduled.length > 0 && (
+        <section>
+          <h2>Approved and scheduled</h2>
+          <ul className="cards">{scheduled.map(editor)}</ul>
+        </section>
+      )}
+
+      {published.length > 0 && (
+        <section>
+          <h2>Published</h2>
+          <ul className="cards">
+            {published.map((post) => (
+              <li key={post.id} className="card">
+                <p><strong>{when.format(post.publishedAt ?? post.scheduledAt)}</strong></p>
+                {picture(post)}
+                <form action={changeOnPage}>
+                  {id(post)}
+                  <label>Text on your Page<textarea name="message" defaultValue={post.message} rows={4} maxLength={2000} key={post.message} /></label>
+                  <button type="submit">Update on Facebook</button>
+                </form>
+                <form action={deleteOnPage}>{id(post)}<button type="submit" className="quiet">Delete from Facebook</button></form>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </main>
+  )
+}

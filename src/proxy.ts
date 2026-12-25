@@ -10,7 +10,8 @@ export function proxy(request: NextRequest) {
     "img-src 'self' blob: data:",
     "object-src 'none'",
     "base-uri 'self'",
-    "form-action 'self'",
+    // Connecting a Page sends a form to this app, which forwards to Facebook's login.
+    "form-action 'self' https://www.facebook.com",
     "frame-ancestors 'none'",
     ...(isDev ? [] : ['upgrade-insecure-requests']),
   ].join('; ')

@@ -8,9 +8,12 @@
     "node": ">=22.13"
   },
   "scripts": {
-    "dev": "next dev -H 127.0.0.1",
+    "dev": "concurrently -k -n web,worker \"next dev -H 127.0.0.1\" \"tsx watch src/worker/main.ts\"",
+    "dev:web": "next dev -H 127.0.0.1",
+    "worker": "tsx src/worker/main.ts",
     "build": "next build",
-    "start": "next start -H 127.0.0.1",
+    "start": "concurrently -k -n web,worker \"next start -H 127.0.0.1\" \"tsx src/worker/main.ts\"",
+    "start:web": "next start -H 127.0.0.1",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",

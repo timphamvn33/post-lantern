@@ -6,7 +6,7 @@ import { withTenant, type TenantContext } from '@/db/tenant'
 import { MetaError, type MetaClient } from '@/meta/client'
 import { markNeedsReconnect, pageAccess } from '@/meta/connect'
 import type { PhotoStorage } from '@/photos/storage'
-import { checkText, getPost, LATE_LIMIT_MS, listPosts, type Post } from './posts'
+import { approvePost, checkText, getPost, LATE_LIMIT_MS, listPosts, type Post } from './posts'
 
 export type PublishDeps = { meta: MetaClient; key: Buffer; storage: PhotoStorage }
 export type PublishResult = 'published' | 'skipped' | 'expired' | 'held' | 'no_connection' | 'retry' | 'failed' | 'unknown'
@@ -199,4 +199,23 @@ export async function removePublished(db: Db, deps: PublishDeps, ctx: TenantCont
   const result = await onFacebook(db, ctx, () => deps.meta.deletePost(target.postId, target.token))
   if (result === 'done') await set(db, ctx, id, { status: 'CANCELLED' }, 'post.deleted_on_page')
   return result
+}
+
+/** The owner's "publish now": approval and publishing in one step, with the same checks. */
+export async function publishNow(
+  db: Db,
+  deps: PublishDeps,
+  ctx: TenantContext,
+  id: string,
+  now = new Date(),
+): Promise<PublishResult> {
+  const post = await getPost(db, ctx, id)
+  if (!post) return 'skipped'
+  if (post.status !== 'APPROVED') {
+    const approval = await approvePost(db, ctx, id, { acknowledged: true }, now)
+    if (approval === 'held') return 'held'
+    if (approval !== 'approved') return 'skipped'
+  }
+  await withTenant(db, ctx, (tx) => tx.update(posts).set({ scheduledAt: now }).where(and(mine(ctx, id), eq(posts.status, 'APPROVED'))))
+  return publishPost(db, deps, ctx, id, now)
 }

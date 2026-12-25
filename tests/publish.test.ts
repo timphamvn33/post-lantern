@@ -13,8 +13,9 @@ import { choosePage, finishLogin } from '@/meta/connect'
 import { fakeMeta, type FakeMeta } from '@/meta/fake'
 import { addPhoto, deletePhoto } from '@/photos/photos'
 import { localStorage, type PhotoStorage } from '@/photos/storage'
+import { usedFacts } from '@/posts/check'
 import { approveAll, approvePost, cancelPost, createPost, editPost, getPost, startPosting, stopPosting } from '@/posts/posts'
-import { editPublished, expirePosts, publishPost, recoverUnknown, removePublished, type PublishDeps } from '@/posts/publish'
+import { editPublished, expirePosts, publishNow, publishPost, recoverUnknown, removePublished, type PublishDeps } from '@/posts/publish'
 import { createTestDb } from '../test/helpers/db'
 import { makeBusiness } from '../test/helpers/seed'
 
@@ -228,5 +229,22 @@ describe('pause, expiry and published posts', () => {
     expect(await removePublished(db, deps, b, post.id)).toBe('not_found')
     expect(await removePublished(db, deps, a, post.id)).toBe('done')
     expect(meta.state.posts).toHaveLength(0)
+  })
+})
+
+describe('publish now and the facts shown', () => {
+  test('approves and sends a later post at once, but never a held one', async () => {
+    const post = await make(undefined, { scheduledAt: later(HOUR) })
+    expect(await publishNow(db, deps, a, post.id, now)).toBe('published')
+    const held = await make('Only $1 today.')
+    expect(await publishNow(db, deps, a, held.id, now)).toBe('held')
+    expect(meta.state.posts).toHaveLength(1)
+  })
+  test('shows the facts a draft relies on', () => {
+    const f = { label: 'Gel manicure', detail: '', amountCents: 3500, amountOffCents: null, percentOff: null }
+    const g = { label: 'Winter offer', detail: '', amountCents: null, amountOffCents: null, percentOff: 10 }
+    expect(usedFacts('Now $35.', [f, g])).toEqual([f])
+    expect(usedFacts('10% off!', [f, g])).toEqual([g])
+    expect(usedFacts('Try our gel manicure.', [f, g])).toEqual([f])
   })
 })

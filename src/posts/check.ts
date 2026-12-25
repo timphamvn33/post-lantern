@@ -134,3 +134,20 @@ export function checkPost(message: string, context: CheckContext): Warning[] {
   }
   return out
 }
+
+/** The facts a text mentions, so the owner can see what it relies on. */
+export function usedFacts<T extends Pick<CheckFact, 'label' | 'amountCents' | 'amountOffCents' | 'percentOff'>>(
+  message: string,
+  facts: T[],
+): T[] {
+  const text = normal(message).replaceAll(',', '')
+  const money = (cents: number | null) =>
+    cents !== null && new RegExp(`\\$\\s?${cents % 100 ? (cents / 100).toFixed(2) : cents / 100}(?![\\d.]\\d)`).test(text)
+  return facts.filter(
+    (f) =>
+      text.includes(normal(f.label)) ||
+      money(f.amountCents) ||
+      money(f.amountOffCents) ||
+      (f.percentOff !== null && new RegExp(`(?<!\\d)${f.percentOff}\\s?(%|percent)`).test(text)),
+  )
+}

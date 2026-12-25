@@ -2,6 +2,7 @@
 
 import { redirect } from 'next/navigation'
 import { getWriter } from '@/ai'
+import { billing, getSubscription, planAllows, PLANS, type PlanId } from '@/billing/billing'
 import { getDb } from '@/db/client'
 import { getEnv } from '@/env'
 import { todayIn } from '@/facts/money'
@@ -35,9 +36,11 @@ export async function draftWeekNow() {
   const writer = getWriter()
   if (!writer) done('no_ai')
   const db = getDb()
+  const stripe = billing()
+  if (stripe && !(await planAllows(db, ctx))) done('no_plan')
   const profile = (await getProfile(db, ctx))!
   const today = todayIn(profile.timezone, new Date())
-  const slots = slotsBetween(profile, today, 8).filter((s) => s.at > new Date()).slice(0, profile.postingDays.length)
+  const slots = slotsBetween(profile, today, 8).filter((s) => s.at > new Date()).slice(0, stripe ? PLANS[((await getSubscription(db, ctx))?.plan ?? 'starter') as PlanId].postsPerWeek : 7)
   const result = await draftSlots(db, { writer: writer!, storage: storage() }, ctx, { weekStart: mondayOf(today), slots })
   done(result.created ? 'drafted' : result.failed ? 'ai_failed' : 'nothing_to_draft')
 }
@@ -75,6 +78,7 @@ export async function cancel(form: FormData) {
 
 export async function sendNow(form: FormData) {
   const ctx = await requireBusiness()
+  if (billing() && !(await planAllows(getDb(), ctx))) done('no_plan')
   const deps = publishDeps()
   if (!deps) done('no_connection')
   done(await publishNow(getDb(), deps!, ctx, field(form, 'id')))

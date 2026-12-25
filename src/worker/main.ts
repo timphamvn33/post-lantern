@@ -16,7 +16,7 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => 
 
 async function main() {
   const db = getDb()
-  const deps = jobDeps()
+  const deps = jobDeps(db)
   console.log('Worker started')
   while (!stop.signal.aborted) {
     try {

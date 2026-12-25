@@ -23,6 +23,8 @@ export type JobDeps = {
   appUrl: string
   /** Whether the business's plan includes the service. */
   allowed?: (ctx: TenantContext) => Promise<boolean>
+  /** The most drafts the plan makes in a week. */
+  weeklyLimit?: (ctx: TenantContext) => Promise<number>
   log?: (line: string) => void
 }
 
@@ -51,7 +53,8 @@ async function weekly(db: Db, deps: JobDeps, ctx: TenantContext, email: string, 
 
   // At the weekend: draft next week.
   if ((weekday === 6 || weekday === 0) && deps.writer) {
-    const slots = slotsBetween(business, nextMonday, 7)
+    const limit = deps.weeklyLimit ? await deps.weeklyLimit(ctx) : 7
+    const slots = slotsBetween(business, nextMonday, 7).slice(0, limit)
     const result = await draftSlots(db, { writer: deps.writer, storage: deps.storage }, ctx, { weekStart: nextMonday, slots }, now)
     if (result.created) {
       await once(db, ctx, 'review', nextMonday, () =>

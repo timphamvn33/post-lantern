@@ -11,7 +11,7 @@ export function proxy(request: NextRequest) {
     "object-src 'none'",
     "base-uri 'self'",
     // Connecting a Page sends a form to this app, which forwards to Facebook's login.
-    "form-action 'self' https://www.facebook.com",
+    "form-action 'self' https://www.facebook.com https://checkout.stripe.com https://billing.stripe.com",
     "frame-ancestors 'none'",
     ...(isDev ? [] : ['upgrade-insecure-requests']),
   ].join('; ')

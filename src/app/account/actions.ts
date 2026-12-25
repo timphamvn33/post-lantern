@@ -3,6 +3,7 @@
 import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { deleteAccount, setAiConsent, signOutEverywhere } from '@/account/account'
+import { billing, cancelSubscription } from '@/billing/billing'
 import { getDb } from '@/db/client'
 import { getEnv, tokenKey } from '@/env'
 import { getMeta } from '@/meta'
@@ -26,7 +27,17 @@ export async function removeAccount(form: FormData) {
   if (String(form.get('confirm') ?? '').trim() !== 'DELETE') redirect('/account?status=confirm')
   const env = getEnv()
   const meta = getMeta(env)
-  const result = await deleteAccount(getDb(), { meta, key: meta ? tokenKey(env) : Buffer.alloc(32), storage: localStorage(env.DATA_DIR) }, ctx)
+  const stripe = billing(env)
+  const result = await deleteAccount(
+    getDb(),
+    {
+      meta,
+      key: meta ? tokenKey(env) : Buffer.alloc(32),
+      storage: localStorage(env.DATA_DIR),
+      cancelSubscription: stripe ? (id) => cancelSubscription(getDb(), stripe.api, id) : undefined,
+    },
+    ctx,
+  )
   if (result === 'billing') redirect('/account?status=billing')
   ;(await cookies()).delete('oauth_state')
   await clearSessionCookie()

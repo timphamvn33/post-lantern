@@ -36,6 +36,7 @@ const MESSAGES: Record<string, string> = {
   no_ai: 'The AI writer is not available. You can write the post yourself.',
   ai_failed: 'The AI could not write this one. Try again or write it yourself.',
   stopped: 'Posting is stopped. Nothing will be published.',
+  no_plan: 'Choose a plan under Billing first.',
   started: 'Posting is on again.',
   not_found: 'That post can no longer be changed.',
 }

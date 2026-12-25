@@ -1,6 +1,6 @@
-import Anthropic from '@anthropic-ai/sdk'
+import { ApiError, type GoogleGenAI } from '@google/genai'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { claudeWriter } from '@/ai/claude'
+import { geminiWriter } from '@/ai/gemini'
 
 // The page says only "could not write", so the terminal has to say why.
 describe('when the AI request fails', () => {
@@ -10,33 +10,29 @@ describe('when the AI request fails', () => {
 
   async function logged(error: unknown) {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const client = { beta: { messages: { parse: () => Promise.reject(error) } } } as unknown as Anthropic
-    await expect(claudeWriter('key', client).write(request)).rejects.toThrow('The writer failed')
+    const client = { models: { generateContent: () => Promise.reject(error) } } as unknown as GoogleGenAI
+    await expect(geminiWriter('key', client).write(request)).rejects.toMatchObject({ reason: 'unavailable' })
     return log.mock.calls.flat().join(' ')
   }
-  const apiError = (status: number, type: string, message: string) =>
-    Anthropic.APIError.generate(status, { type: 'error', error: { type, message } }, undefined, new Headers())
 
   it.each([
-    [401, 'authentication_error', 'invalid x-api-key', 'ANTHROPIC_API_KEY'],
-    [400, 'invalid_request_error', 'Your credit balance is too low to access the API.', 'no credit'],
-    [404, 'not_found_error', 'model: x', 'claude-opus-5-6'],
-    [429, 'rate_limit_error', 'slow down', 'Too many requests'],
-    [529, 'overloaded_error', 'Overloaded', 'try again'],
-  ])('explains a %i %s', async (status, type, message, hint) => {
-    const line = await logged(apiError(status, type, message))
+    [400, 'API key not valid. Please pass a valid API key.', 'GEMINI_API_KEY'],
+    [403, 'PERMISSION_DENIED', 'not allowed'],
+    [404, 'models/x is not found', 'gemini-3.8-flash'],
+    [429, 'RESOURCE_EXHAUSTED', 'limit'],
+    [503, 'UNAVAILABLE', 'try again'],
+  ])('explains a %i', async (status, message, hint) => {
+    const line = await logged(new ApiError({ status, message }))
     expect(line).toContain(String(status))
-    expect(line).toContain(type)
     expect(line).toContain(hint)
   })
 
-  it('says when Anthropic could not be reached', async () => {
-    expect(await logged(new Anthropic.APIConnectionError({}))).toContain('Could not reach')
+  it('says when Google could not be reached', async () => {
+    expect(await logged(new TypeError('fetch failed'))).toContain('Could not reach')
   })
 
   it('never repeats what was sent or what the error text says', async () => {
-    const line = await logged(apiError(400, 'invalid_request_error', 'bad input: SECRET NOTE'))
-    expect(line).not.toContain('SECRET NOTE')
+    expect(await logged(new ApiError({ status: 400, message: 'bad input: SECRET NOTE' }))).not.toContain('SECRET NOTE')
     expect(await logged(new Error('SECRET NOTE'))).not.toContain('SECRET NOTE')
   })
 })

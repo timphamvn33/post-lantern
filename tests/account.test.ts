@@ -9,7 +9,7 @@ import { requestLogin } from '@/auth/login'
 import { startSession, getSessionUser } from '@/auth/session'
 import { hasConsent } from '@/business/consent'
 import type { Db } from '@/db/client'
-import { auditLogs, businesses, dataDeletions, inboxItems, loginTokens, pageConnections, photos, posts, rateEvents, sessions, users } from '@/db/schema'
+import { auditLogs, businesses, consents, dataDeletions, inboxItems, loginTokens, pageConnections, photos, posts, rateEvents, sessions, users } from '@/db/schema'
 import { withTenant, type TenantContext } from '@/db/tenant'
 import { choosePage, finishLogin } from '@/meta/connect'
 import { fakeMeta, type FakeMeta } from '@/meta/fake'
@@ -107,4 +107,12 @@ describe('privacy controls', () => {
     expect(await db.select().from(sessions)).toHaveLength(0)
     expect(await db.select().from(rateEvents)).toHaveLength(0)
   })
+})
+
+test('agreement given to an earlier AI provider does not count', async () => {
+  await setAiConsent(db, a, false)
+  await withTenant(db, a, (tx) => tx.insert(consents).values({ businessId: a.businessId, kind: 'ai_processing', version: '2026-12-24' }))
+  expect(await hasConsent(db, a, 'ai_processing')).toBe(false)
+  await setAiConsent(db, a, true)
+  expect(await hasConsent(db, a, 'ai_processing')).toBe(true)
 })

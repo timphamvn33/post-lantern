@@ -24,7 +24,7 @@ const schema = z
     META_WEBHOOK_VERIFY_TOKEN: optional,
     META_INBOX: flag,
     META_FAKE: flag,
-    ANTHROPIC_API_KEY: optional,
+    GEMINI_API_KEY: optional,
     AI_FAKE: flag,
     RESEND_API_KEY: optional,
     MAIL_FROM: optional,

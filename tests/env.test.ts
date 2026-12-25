@@ -21,7 +21,7 @@ describe('optional services', () => {
   const live = { DATABASE_URL: 'postgres://x', APP_URL: 'https://app.example.com', NODE_ENV: 'production' }
 
   test('treats an empty value as not set', () => {
-    expect(parseEnv({ ...base, META_APP_ID: '', ANTHROPIC_API_KEY: '' }).META_APP_ID).toBeUndefined()
+    expect(parseEnv({ ...base, META_APP_ID: '', GEMINI_API_KEY: '' }).META_APP_ID).toBeUndefined()
   })
   test('allows stand-ins on this computer only', () => {
     expect(parseEnv({ ...base, META_FAKE: '1', AI_FAKE: '1' }).META_FAKE).toBe(true)

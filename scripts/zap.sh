@@ -17,7 +17,7 @@ for _ in $(seq 1 60); do docker exec "$NAME" pg_isready -h 127.0.0.1 -U postgres
 
 # Blank values stop your own .env file from reaching a real service.
 export DATABASE_URL="$URL" APP_URL=http://localhost:3100 DATA_DIR="$(mktemp -d)" META_FAKE=1 AI_FAKE=1 META_INBOX=1 \
-  META_APP_ID= META_APP_SECRET=zap-secret META_CONFIG_ID= TOKEN_KEY= ANTHROPIC_API_KEY= RESEND_API_KEY= MAIL_FROM= \
+  META_APP_ID= META_APP_SECRET=zap-secret META_CONFIG_ID= TOKEN_KEY= GEMINI_API_KEY= RESEND_API_KEY= MAIL_FROM= \
   STRIPE_SECRET_KEY= STRIPE_WEBHOOK_SECRET= STRIPE_PRICE_STARTER= STRIPE_PRICE_PRO=
 pnpm db:migrate >/dev/null
 TOKEN="$(pnpm exec tsx scripts/zap-seed.ts)"

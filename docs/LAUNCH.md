@@ -4,9 +4,10 @@ The code runs in practice mode without any of this. Do the steps in order.
 
 ## 1. AI drafts (about 10 minutes)
 
-Create an Anthropic API key, put it in `ANTHROPIC_API_KEY`, set `AI_FAKE=0`, restart.
+Create a Gemini API key at aistudio.google.com, put it in `GEMINI_API_KEY`, set `AI_FAKE=0`, restart.
 Read a few weeks of drafts yourself before trusting them: no real AI output has been tested yet.
-Also check that your Anthropic account meets the model's 30-day data retention requirement.
+The free tier is for your own testing: Google may use what you send and people there may read it.
+Turn on billing for the key before real customers use the app (Google requires it in the EU, UK and Switzerland).
 
 ## 2. Your own Facebook Page (test version)
 

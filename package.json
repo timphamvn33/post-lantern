@@ -25,7 +25,7 @@
     "check": "pnpm typecheck && pnpm lint && pnpm test && pnpm build && pnpm audit --prod"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.25.0",
+    "@google/genai": "^3.12.0",
     "concurrently": "^10.1.0",
     "drizzle-orm": "0.45.4",
     "next": "16.5.3",

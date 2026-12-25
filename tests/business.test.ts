@@ -72,7 +72,7 @@ test('creating twice returns the same business', async () => {
 test('consent, location and audit rows are written with the business', async () => {
   const ctx = await created()
   expect(await hasConsent(db, ctx, 'ai_processing')).toBe(true)
-  expect((await db.select().from(consents))[0].version).toBe('2026-12-24')
+  expect((await db.select().from(consents))[0].version).toBe('2026-12-25')
   expect(await db.select().from(locations)).toHaveLength(1)
   expect((await db.select().from(auditLogs)).map((a) => a.action)).toContain('business.created')
 })

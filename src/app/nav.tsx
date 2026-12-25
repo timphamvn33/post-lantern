@@ -1,17 +1,22 @@
-import Link from 'next/link'
 import { getEnv } from '@/env'
+import { NavLinks } from './nav-links'
 import { signOut } from './signout/actions'
 
 export function Nav() {
-  const inbox = getEnv().META_INBOX
+  const links: [string, string][] = [
+    ['/posts', 'Posts'],
+    ...(getEnv().META_INBOX ? [['/inbox', 'Inbox'] as [string, string]] : []),
+    ['/connect', 'Facebook Page'],
+    ['/settings', 'Business'],
+    ['/facts', 'Prices and offers'],
+    ['/photos', 'Photos'],
+    ['/billing', 'Billing'],
+    ['/account', 'Account'],
+  ]
   return (
     <nav>
-      <Link href="/posts">Posts</Link>{' '}
-      {inbox && <Link href="/inbox">Inbox</Link>} <Link href="/connect">Facebook Page</Link>{' '}
-      <Link href="/settings">Business</Link> <Link href="/facts">Prices and offers</Link>{' '}
-      <Link href="/photos">Photos</Link>{' '}
-      <Link href="/billing">Billing</Link>{' '}
-      <Link href="/account">Account</Link>
+      <span className="brand">FB Autopilot</span>
+      <NavLinks links={links} />
       <form action={signOut}>
         <button type="submit">Sign out</button>
       </form>

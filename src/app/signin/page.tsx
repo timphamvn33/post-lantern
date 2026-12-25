@@ -11,7 +11,8 @@ const MESSAGES: Record<string, string> = {
 export default async function SignInPage({ searchParams }: { searchParams: Promise<{ status?: string }> }) {
   const { status } = await searchParams
   return (
-    <main>
+    <main className="narrow">
+      <p className="kicker">FB Autopilot</p>
       <h1>Sign in</h1>
       {status && Object.hasOwn(MESSAGES, status) && <p role="status">{MESSAGES[status]}</p>}
       <form action={sendLink}>

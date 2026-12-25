@@ -44,6 +44,11 @@ const MESSAGES: Record<string, string> = {
 
 const WAITING = ['PENDING_APPROVAL', 'HELD', 'DRAFT']
 
+const STATES: Record<string, string> = {
+  DRAFT: 'Draft', PENDING_APPROVAL: 'Needs approval', HELD: 'Held', APPROVED: 'Scheduled',
+  PUBLISHING: 'Publishing', UNKNOWN: 'Checking', FAILED: 'Failed', PUBLISHED: 'Live', EXPIRED: 'Expired',
+}
+
 export default async function PostsPage({ searchParams }: { searchParams: Promise<{ status?: string }> }) {
   const ctx = await requireBusiness()
   const db = getDb()
@@ -69,13 +74,19 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
       // eslint-disable-next-line @next/next/no-img-element
       <img src={`/api/photos/${post.photoId}`} alt="Photo for this post" width={200} />
     )
+  const head = (post: Post, at = post.scheduledAt) => (
+    <p className="card-head">
+      <strong>{when.format(at)}</strong>
+      <span className="chip" data-state={post.status}>{STATES[post.status] ?? post.status}</span>
+    </p>
+  )
   const id = (post: Post) => <input type="hidden" name="id" value={post.id} />
 
   const editor = (post: Post) => {
     const relies = usedFacts(post.message, facts)
     return (
       <li key={post.id} className="card">
-        <p><strong>{when.format(post.scheduledAt)}</strong></p>
+        {head(post)}
         {picture(post)}
         <form action={save}>
           {id(post)}
@@ -121,6 +132,11 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
       <Nav />
       <h1>Posts</h1>
       {status && Object.hasOwn(MESSAGES, status) && <p role="status">{MESSAGES[status]}</p>}
+      <div className="stats">
+        <div><strong>{waiting.length}</strong><span>to review</span></div>
+        <div><strong>{scheduled.length}</strong><span>scheduled</span></div>
+        <div><strong>{published.length}</strong><span>published</span></div>
+      </div>
       {getEnv().AI_FAKE && <p className="note">Practice mode: drafts are samples, not written by AI.</p>}
       {!connection && <p>No Facebook Page yet. <Link href="/connect">Connect your Page</Link>.</p>}
       {profile!.stoppedAt ? (
@@ -129,7 +145,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
           <button type="submit">Start posting again</button>
         </form>
       ) : (
-        <form action={stopAll}>
+        <form action={stopAll} className="plain">
           <button type="submit" className="quiet">Stop posting and cancel everything waiting</button>
         </form>
       )}
@@ -155,7 +171,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
       <section>
         <h2>Waiting for you ({waiting.length})</h2>
         <div className="row">
-          <form action={draftWeekNow}><button type="submit">Draft the coming week</button></form>
+          <form action={draftWeekNow}><button type="submit" className={waiting.length ? 'quiet' : undefined}>Draft the coming week</button></form>
           {waiting.some((p) => p.warnings.length === 0) && (
             <form action={approveClean}>
               {waiting.filter((p) => p.warnings.length === 0).map((p) => (
@@ -188,7 +204,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
           <ul className="cards">
             {expired.slice(0, 5).map((post) => (
               <li key={post.id} className="card">
-                <p><strong>{when.format(post.scheduledAt)}</strong></p>
+                {head(post)}
                 <p>{post.message}</p>
               </li>
             ))}
@@ -202,7 +218,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
           <ul className="cards">
             {published.map((post) => (
               <li key={post.id} className="card">
-                <p><strong>{when.format(post.publishedAt ?? post.scheduledAt)}</strong></p>
+                {head(post, post.publishedAt ?? post.scheduledAt)}
                 {picture(post)}
                 <form action={changeOnPage}>
                   {id(post)}

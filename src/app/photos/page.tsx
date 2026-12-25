@@ -43,7 +43,7 @@ export default async function PhotosPage({ searchParams }: { searchParams: Promi
         </p>
         <button type="submit">Upload</button>
       </form>
-      <ul>
+      <ul className="grid">
         {photos.map((p) => (
           <li key={p.id}>
             {/* Private route: the image optimiser would fetch it without the session. */}
@@ -51,7 +51,7 @@ export default async function PhotosPage({ searchParams }: { searchParams: Promi
             <img src={`/api/photos/${p.id}`} alt="Uploaded photo" width={200} />
             <form action={removePhoto}>
               <input type="hidden" name="id" value={p.id} />
-              <button type="submit">Delete</button>
+              <button type="submit" className="quiet">Delete</button>
             </form>
           </li>
         ))}

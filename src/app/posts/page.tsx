@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { getProfile } from '@/business/profile'
 import { DAY_NAMES, TONES, US_TIMEZONES } from '@/business/options'
+import { getWriter } from '@/ai'
 import { getDb } from '@/db/client'
 import { getEnv } from '@/env'
 import { getConnection } from '@/meta/connect'
@@ -267,7 +268,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
               ))}
             </select>
           </label>
-          <label><input type="checkbox" name="useAi" /> Let the AI write it from my notes</label>
+          <label><input type="checkbox" name="useAi" defaultChecked={getWriter() !== null} /> Let the AI write it from my notes</label>
           <button type="submit">Add draft</button>
         </form>
       </section>

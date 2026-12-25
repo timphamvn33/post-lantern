@@ -35,6 +35,8 @@ test('connect, draft, approve, publish, reply, and delete the account', async ({
   const addNow = page.locator('section', { has: page.getByRole('heading', { name: 'Add a post now' }) })
   await addNow.getByLabel('Your words, or notes for the AI').fill('A fresh chair is waiting for you.')
   await addNow.getByLabel('Photo or video').selectOption({ index: 1 })
+  await expect(addNow.getByLabel('Let the AI write it from my notes')).toBeChecked()
+  await addNow.getByLabel('Let the AI write it from my notes').uncheck()
   await addNow.getByRole('button', { name: 'Add draft' }).click()
   await expect(page.getByRole('status')).toContainText('Draft added')
   await page.getByRole('button', { name: 'Publish now' }).click()
@@ -51,6 +53,8 @@ test('connect, draft, approve, publish, reply, and delete the account', async ({
 
   // Stage 3: an unconfirmed price is flagged for the owner; drafts for the week wait for approval.
   await addNow.getByLabel('Your words, or notes for the AI').fill('Haircuts only $9!')
+  await expect(addNow.getByLabel('Let the AI write it from my notes')).toBeChecked()
+  await addNow.getByLabel('Let the AI write it from my notes').uncheck()
   await addNow.getByRole('button', { name: 'Add draft' }).click()
   await expect(page.getByText('Check this before you approve: "$9"')).toBeVisible()
   // Without the tick it is not published.

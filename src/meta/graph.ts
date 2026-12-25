@@ -1,0 +1,139 @@
+import { createHmac } from 'node:crypto'
+import { INBOX_SCOPES, MetaError, PUBLISH_SCOPES, type MetaClient, type MetaErrorKind } from './client'
+
+// Checked against developers.facebook.com on 2026-12-24.
+const VERSION = 'v27.0'
+const GRAPH = `https://graph.facebook.com/${VERSION}`
+
+type Config = { appId: string; appSecret: string; configId?: string; fetch?: typeof fetch }
+type Json = Record<string, unknown>
+
+function kindOf(status: number, code: number | undefined): MetaErrorKind {
+  if (code === 190 || code === 102) return 'auth'
+  if (code === 4 || code === 17 || code === 32 || code === 613 || code === 80001) return 'rate'
+  if (code === 10 || code === 283 || (code !== undefined && code >= 200 && code <= 299)) return 'permission'
+  if (status >= 500 || code === undefined) return 'unknown'
+  return 'rejected'
+}
+
+export function graphClient(config: Config): MetaClient {
+  const send = config.fetch ?? fetch
+  const proof = (token: string) => createHmac('sha256', config.appSecret).update(token).digest('hex')
+
+  async function call(method: string, path: string, params: Record<string, string>, file?: Buffer): Promise<Json> {
+    const url = new URL(path.startsWith('https://') ? path : `${GRAPH}/${path}`)
+    const all = { ...params }
+    if (all.access_token) all.appsecret_proof = proof(all.access_token)
+
+    let body: URLSearchParams | FormData | undefined
+    if (method === 'GET' || method === 'DELETE') {
+      for (const [k, v] of Object.entries(all)) url.searchParams.set(k, v)
+    } else if (file) {
+      body = new FormData()
+      for (const [k, v] of Object.entries(all)) body.set(k, v)
+      body.set('source', new Blob([new Uint8Array(file)], { type: 'image/jpeg' }), 'photo.jpg')
+    } else {
+      body = new URLSearchParams(all)
+    }
+
+    let status: number
+    let json: Json
+    try {
+      const response = await send(url, { method, body, signal: AbortSignal.timeout(30_000) })
+      status = response.status
+      json = (await response.json()) as Json
+    } catch {
+      // The original error may quote the address, which can hold a token.
+      throw new MetaError('unknown')
+    }
+    const error = json.error as { code?: number } | undefined
+    if (error || status >= 400) throw new MetaError(kindOf(status, error?.code), error?.code)
+    return json
+  }
+
+  const text = (value: unknown): string => {
+    if (typeof value !== 'string' || !value) throw new MetaError('unknown')
+    return value
+  }
+
+  return {
+    loginUrl(state, redirectUri, inbox) {
+      const url = new URL(`https://www.facebook.com/${VERSION}/dialog/oauth`)
+      url.searchParams.set('client_id', config.appId)
+      url.searchParams.set('redirect_uri', redirectUri)
+      url.searchParams.set('state', state)
+      url.searchParams.set('response_type', 'code')
+      // With Facebook Login for Business the permissions live in the configuration.
+      if (config.configId) url.searchParams.set('config_id', config.configId)
+      else url.searchParams.set('scope', [...PUBLISH_SCOPES, ...(inbox ? INBOX_SCOPES : [])].join(','))
+      return url.toString()
+    },
+
+    async exchangeCode(code, redirectUri) {
+      const app = { client_id: config.appId, client_secret: config.appSecret }
+      const short = await call('GET', 'oauth/access_token', { ...app, redirect_uri: redirectUri, code })
+      const long = await call('GET', 'oauth/access_token', {
+        ...app,
+        grant_type: 'fb_exchange_token',
+        fb_exchange_token: text(short.access_token),
+      })
+      return text(long.access_token)
+    },
+
+    async userId(userToken) {
+      return text((await call('GET', 'me', { fields: 'id', access_token: userToken })).id)
+    },
+
+    async listPages(userToken) {
+      const json = await call('GET', 'me/accounts', { fields: 'id,name,access_token,tasks', limit: '100', access_token: userToken })
+      const rows = (json.data ?? []) as { id: string; name: string; access_token?: string; tasks?: string[] }[]
+      return rows.flatMap((p) => (p.access_token ? [{ id: p.id, name: p.name, accessToken: p.access_token, tasks: p.tasks ?? [] }] : []))
+    },
+
+    async publishText(pageId, token, message) {
+      return { postId: text((await call('POST', `${pageId}/feed`, { message, access_token: token })).id) }
+    },
+
+    async publishPhoto(pageId, token, message, jpeg) {
+      const json = await call('POST', `${pageId}/photos`, { caption: message, access_token: token }, jpeg)
+      return { postId: text(json.post_id) }
+    },
+
+    async editPost(postId, token, message) {
+      await call('POST', postId, { message, access_token: token })
+    },
+
+    async deletePost(postId, token) {
+      await call('DELETE', postId, { access_token: token })
+    },
+
+    async recentPosts(pageId, token) {
+      const json = await call('GET', `${pageId}/published_posts`, { fields: 'id,message,created_time', limit: '25', access_token: token })
+      const rows = (json.data ?? []) as { id: string; message?: string; created_time: string }[]
+      return rows.map((p) => ({ id: p.id, message: p.message ?? '', createdAt: new Date(p.created_time) }))
+    },
+
+    async revoke(userId, userToken, permissions) {
+      for (const permission of permissions) {
+        await call('DELETE', `${userId}/permissions/${permission}`, { access_token: userToken })
+      }
+    },
+
+    async subscribePage(pageId, token) {
+      await call('POST', `${pageId}/subscribed_apps`, { subscribed_fields: 'feed,messages', access_token: token })
+    },
+
+    async replyToComment(commentId, token, message) {
+      await call('POST', `${commentId}/comments`, { message, access_token: token })
+    },
+
+    async sendMessage(pageId, token, recipientId, body) {
+      await call('POST', `${pageId}/messages`, {
+        recipient: JSON.stringify({ id: recipientId }),
+        messaging_type: 'RESPONSE',
+        message: JSON.stringify({ text: body }),
+        access_token: token,
+      })
+    },
+  }
+}

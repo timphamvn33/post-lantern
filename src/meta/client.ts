@@ -1,0 +1,34 @@
+export type MetaErrorKind = 'auth' | 'permission' | 'rate' | 'rejected' | 'unknown'
+
+/** `unknown` means a write may or may not have happened. Never retry it without checking the Page. */
+export class MetaError extends Error {
+  constructor(
+    readonly kind: MetaErrorKind,
+    readonly code?: number,
+  ) {
+    super(`Facebook request failed: ${kind}${code === undefined ? '' : ` (code ${code})`}`)
+  }
+}
+
+export type ManagedPage = { id: string; name: string; accessToken: string; tasks: string[] }
+export type RemotePost = { id: string; message: string; createdAt: Date }
+
+export const PUBLISH_SCOPES = ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts']
+export const INBOX_SCOPES = ['pages_manage_metadata', 'pages_manage_engagement', 'pages_read_user_content', 'pages_messaging']
+
+export interface MetaClient {
+  loginUrl(state: string, redirectUri: string, inbox: boolean): string
+  /** Returns a long-lived user token. */
+  exchangeCode(code: string, redirectUri: string): Promise<string>
+  userId(userToken: string): Promise<string>
+  listPages(userToken: string): Promise<ManagedPage[]>
+  publishText(pageId: string, pageToken: string, message: string): Promise<{ postId: string }>
+  publishPhoto(pageId: string, pageToken: string, message: string, jpeg: Buffer): Promise<{ postId: string }>
+  editPost(postId: string, pageToken: string, message: string): Promise<void>
+  deletePost(postId: string, pageToken: string): Promise<void>
+  recentPosts(pageId: string, pageToken: string): Promise<RemotePost[]>
+  revoke(userId: string, userToken: string, permissions: string[]): Promise<void>
+  subscribePage(pageId: string, pageToken: string): Promise<void>
+  replyToComment(commentId: string, pageToken: string, message: string): Promise<void>
+  sendMessage(pageId: string, pageToken: string, recipientId: string, text: string): Promise<void>
+}

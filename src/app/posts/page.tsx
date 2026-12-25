@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import type { ReactNode } from 'react'
 import { getProfile } from '@/business/profile'
 import { DAY_NAMES, TONES, US_TIMEZONES } from '@/business/options'
 import { getWriter } from '@/ai'
@@ -71,20 +72,21 @@ const STATES: Record<string, string> = {
   PUBLISHING: 'Publishing', UNKNOWN: 'Checking', FAILED: 'Failed', PUBLISHED: 'Live', EXPIRED: 'Expired',
 }
 
-export default async function PostsPage({ searchParams }: { searchParams: Promise<{ status?: string }> }) {
+export default async function PostsPage({ searchParams }: { searchParams: Promise<{ status?: string; open?: string }> }) {
   const ctx = await requireBusiness()
   const db = getDb()
   const [profile, connection, photos, waiting, scheduled, problems, published] = await Promise.all([
     getProfile(db, ctx),
     getConnection(db, ctx),
     listPhotos(db, ctx),
-    listPosts(db, ctx, WAITING),
+    // Latest date first, so a post just added is at the top.
+    listPosts(db, ctx, WAITING, true),
     listPosts(db, ctx, ['APPROVED', 'PUBLISHING']),
     listPosts(db, ctx, ['FAILED', 'UNKNOWN']),
     listPosts(db, ctx, ['PUBLISHED'], true),
   ])
   const expired = await listPosts(db, ctx, ['EXPIRED'], true)
-  const { status } = await searchParams
+  const { status, open: openId } = await searchParams
   const inUse = [...waiting, ...scheduled, ...published]
   const unused = photos.filter((p) => !inUse.some((post) => post.photoId === p.id)).length
   const when = new Intl.DateTimeFormat('en-US', {
@@ -113,12 +115,32 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
   // Browsers that cannot size a text box to its words get a row for about every 32 characters.
   const rows = (text: string) => Math.max(4, text.split('\n').reduce((n, line) => n + Math.max(1, Math.ceil(line.length / 32)), 0))
 
-  const editor = (post: Post) => {
-    const approvable = post.status !== 'APPROVED' && post.status !== 'UNKNOWN'
-    return (
-      <li key={post.id} className="card">
-        {head(post)}
+  /** A post folded up to its first two lines. Opening it shows everything that can be done with it. */
+  const card = (post: Post, body: ReactNode, at = post.scheduledAt, open = false) => (
+    <li key={post.id} className="card">
+      <details open={open || post.id === openId || undefined}>
+        <summary>
+          {head(post, at)}
+          <span className="peek">
+            {post.photoId && !videos.has(post.photoId) && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={`/api/photos/${post.photoId}`} alt="" />
+            )}
+            <span className="excerpt">{post.message}</span>
+          </span>
+          {post.photoId && videos.has(post.photoId) && <span className="note">With a video</span>}
+          {post.warnings.length > 0 && <span className="note">{post.warnings.length} to check</span>}
+        </summary>
         {picture(post)}
+        {body}
+      </details>
+    </li>
+  )
+
+  const editor = (post: Post, open = false) => {
+    const approvable = post.status !== 'APPROVED' && post.status !== 'UNKNOWN'
+    return card(post, (
+      <>
         {/* One form, so that approving takes the words as they are on screen. */}
         <form action={save}>
           {id(post)}
@@ -149,8 +171,8 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
             <form action={cancel}>{id(post)}<button type="submit" className="quiet">Remove</button></form>
           </div>
         )}
-      </li>
-    )
+      </>
+    ), post.scheduledAt, open)
   }
 
   return (
@@ -189,20 +211,20 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
             </form>
           )}
         </div>
-        <ul className="cards">{waiting.map(editor)}</ul>
+        <ul className="cards">{waiting.map((post) => editor(post))}</ul>
       </section>
 
       {problems.length > 0 && (
         <section>
           <h2>Needs attention</h2>
-          <ul className="cards">{problems.map(editor)}</ul>
+          <ul className="cards">{problems.map((post) => editor(post, true))}</ul>
         </section>
       )}
 
       {scheduled.length > 0 && (
         <section>
           <h2>Approved and scheduled</h2>
-          <ul className="cards">{scheduled.map(editor)}</ul>
+          <ul className="cards">{scheduled.map((post) => editor(post))}</ul>
         </section>
       )}
 
@@ -303,18 +325,16 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
         <section>
           <h2>Published</h2>
           <ul className="cards">
-            {published.map((post) => (
-              <li key={post.id} className="card">
-                {head(post, post.publishedAt ?? post.scheduledAt)}
-                {picture(post)}
+            {published.map((post) => card(post, (
+              <>
                 <form action={changeOnPage}>
                   {id(post)}
                   <label>Text on your Page<textarea name="message" defaultValue={post.message} rows={4} maxLength={2000} key={post.message} /></label>
                   <button type="submit">Update on Facebook</button>
                 </form>
                 <form action={deleteOnPage}>{id(post)}<button type="submit" className="quiet">Delete from Facebook</button></form>
-              </li>
-            ))}
+              </>
+            ), post.publishedAt ?? post.scheduledAt))}
           </ul>
         </section>
       )}

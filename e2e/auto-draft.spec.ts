@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import sharp from 'sharp'
-import { setUp, signIn, watchForProblems } from './helpers'
+import { openCards, setUp, signIn, watchForProblems } from './helpers'
 
 test('uploading a photo gets a draft written for it, which waits for approval', async ({ page }) => {
   const problems = watchForProblems(page)
@@ -26,6 +26,9 @@ test('uploading a photo gets a draft written for it, which waits for approval', 
 
   await expect(page.getByRole('status')).toHaveText('Photo added and a draft written. Read it under Waiting for you.')
   await expect(page.locator('li.card textarea')).toHaveValue(/\[Sample draft\]/)
+  await expect(page.locator('li.card summary .excerpt')).toContainText('[Sample draft]')
+  await expect(page.getByRole('button', { name: 'Approve', exact: true })).toBeHidden()
+  await openCards(page)
   await expect(page.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(1)
 
   // Hold the next request back long enough to see what the owner sees while the AI works.

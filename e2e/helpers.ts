@@ -49,3 +49,9 @@ export function watchForProblems(page: Page): string[] {
   page.on('pageerror', (e) => problems.push(e.message.slice(0, 900)))
   return problems
 }
+
+/** Posts are listed folded up: open every card, as an owner does by clicking it. */
+export async function openCards(page: Page) {
+  const closed = page.locator('li.card details:not([open]) > summary')
+  while (await closed.count()) await closed.first().click()
+}

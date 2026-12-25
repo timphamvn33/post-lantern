@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import sharp from 'sharp'
-import { setUp, signIn, watchForProblems } from './helpers'
+import { openCards, setUp, signIn, watchForProblems } from './helpers'
 
 const SECRET = 'e2e-app-secret'
 const fakePage = async () => JSON.parse(await readFile(join(process.env.E2E_DATA_DIR!, 'fake-meta.json'), 'utf8'))
@@ -40,14 +40,17 @@ test('connect, draft, approve, publish, reply, and delete the account', async ({
   await addNow.getByLabel('Let the AI write it from my notes').uncheck()
   await addNow.getByRole('button', { name: 'Add draft' }).click()
   await expect(page.getByRole('status')).toContainText('Draft added')
+  await openCards(page)
   await page.getByRole('button', { name: 'Publish now' }).click()
   await expect(page.getByRole('status')).toHaveText('Published to your Page.')
   expect((await fakePage()).posts).toMatchObject([{ message: 'A fresh chair is waiting for you.', photo: true }])
 
+  await openCards(page)
   await page.getByLabel('Text on your Page').fill('Two chairs are waiting for you.')
   await page.getByRole('button', { name: 'Update on Facebook' }).click()
   await expect(page.getByRole('status')).toHaveText('Updated on your Page.')
   expect((await fakePage()).posts[0].message).toBe('Two chairs are waiting for you.')
+  await openCards(page)
   await page.getByRole('button', { name: 'Delete from Facebook' }).click()
   await expect(page.getByRole('status')).toHaveText('Deleted from your Page.')
   expect((await fakePage()).posts).toHaveLength(0)
@@ -57,6 +60,8 @@ test('connect, draft, approve, publish, reply, and delete the account', async ({
   await expect(addNow.getByLabel('Let the AI write it from my notes')).toBeChecked()
   await addNow.getByLabel('Let the AI write it from my notes').uncheck()
   await addNow.getByRole('button', { name: 'Add draft' }).click()
+  await expect(page.getByRole('status')).toContainText('Draft added')
+  await openCards(page)
   await expect(page.getByText('Check this before you approve: "$9"')).toBeVisible()
   // Without the tick it is not published.
   await page.getByRole('button', { name: 'Publish now' }).click()
@@ -69,6 +74,9 @@ test('connect, draft, approve, publish, reply, and delete the account', async ({
   // Words changed and approved in one step, without saving first.
   const draft = page.locator('li.card').first()
   const box = draft.getByLabel('Text')
+  // Folded up, a card shows the start of the post; a click shows the rest and the buttons.
+  await expect(box).toBeHidden()
+  await draft.locator('summary').click()
   const words = `My own words. ${'See you soon at the shop. '.repeat(30)}`.trim()
   await box.fill(words)
   expect(await box.evaluate((el) => el.scrollHeight - el.clientHeight), 'the whole draft shows').toBeLessThanOrEqual(1)

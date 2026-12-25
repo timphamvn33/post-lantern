@@ -29,7 +29,9 @@ const decision = (form: FormData) => ({
   message: form.has('message') ? message(form) : undefined,
 })
 const planMissing = async (ctx: TenantContext) => billing() !== null && !(await planAllows(getDb(), ctx))
-const done = (status: string): never => redirect(`/posts?status=${status}`)
+/** `open` names the post acted on, so that its card stays unfolded to show what happened. */
+const done = (status: string, open?: string): never =>
+  redirect(`/posts?status=${status}${open ? `&open=${encodeURIComponent(open)}` : ''}`)
 
 export async function removePhoto(form: FormData) {
   const ctx = await requireBusiness()
@@ -78,7 +80,7 @@ export async function draftWeekNow() {
 
 export async function approve(form: FormData) {
   const ctx = await requireBusiness()
-  done(await approvePost(getDb(), ctx, field(form, 'id'), decision(form)))
+  done(await approvePost(getDb(), ctx, field(form, 'id'), decision(form)), field(form, 'id'))
 }
 
 export async function approveClean(form: FormData) {
@@ -90,17 +92,17 @@ export async function approveClean(form: FormData) {
 export async function save(form: FormData) {
   const ctx = await requireBusiness()
   const ok = await editPost(getDb(), ctx, field(form, 'id'), { message: message(form) })
-  done(ok ? 'saved' : 'not_found')
+  done(ok ? 'saved' : 'not_found', field(form, 'id'))
 }
 
 export async function rewrite(form: FormData) {
   const ctx = await requireBusiness()
   const writer = getWriter()
-  if (!writer) done('no_ai')
-  if (!(await hasConsent(getDb(), ctx, 'ai_processing'))) done('no_consent')
-  if (await planMissing(ctx)) done('no_plan')
+  if (!writer) done('no_ai', field(form, 'id'))
+  if (!(await hasConsent(getDb(), ctx, 'ai_processing'))) done('no_consent', field(form, 'id'))
+  if (await planMissing(ctx)) done('no_plan', field(form, 'id'))
   const ok = await rewritePost(getDb(), { writer: writer!, storage: storage() }, ctx, field(form, 'id'))
-  done(ok ? 'saved' : 'ai_failed')
+  done(ok ? 'saved' : 'ai_failed', field(form, 'id'))
 }
 
 export async function cancel(form: FormData) {
@@ -111,18 +113,18 @@ export async function cancel(form: FormData) {
 
 export async function sendNow(form: FormData) {
   const ctx = await requireBusiness()
-  if (billing() && !(await planAllows(getDb(), ctx))) done('no_plan')
+  if (billing() && !(await planAllows(getDb(), ctx))) done('no_plan', field(form, 'id'))
   const deps = publishDeps()
-  if (!deps) done('no_connection')
-  done(await publishNow(getDb(), deps!, ctx, field(form, 'id'), decision(form)))
+  if (!deps) done('no_connection', field(form, 'id'))
+  done(await publishNow(getDb(), deps!, ctx, field(form, 'id'), decision(form)), field(form, 'id'))
 }
 
 export async function changeOnPage(form: FormData) {
   const ctx = await requireBusiness()
   const deps = publishDeps()
-  if (!deps) done('no_connection')
+  if (!deps) done('no_connection', field(form, 'id'))
   const result = await editPublished(getDb(), deps!, ctx, field(form, 'id'), message(form))
-  done(result === 'done' ? 'updated_on_page' : result)
+  done(result === 'done' ? 'updated_on_page' : result, field(form, 'id'))
 }
 
 export async function deleteOnPage(form: FormData) {

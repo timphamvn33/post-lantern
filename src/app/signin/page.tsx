@@ -1,0 +1,23 @@
+import { sendLink } from './actions'
+
+const MESSAGES: Record<string, string> = {
+  sent: 'Check your email for a sign-in link.',
+  invalid_email: 'Enter a valid email address.',
+  rate_limited: 'Too many attempts. Wait 15 minutes and try again.',
+  bad_link: 'That link has expired or was already used. Ask for a new one.',
+}
+
+export default async function SignInPage({ searchParams }: { searchParams: Promise<{ status?: string }> }) {
+  const { status } = await searchParams
+  return (
+    <main>
+      <h1>Sign in</h1>
+      {status && MESSAGES[status] && <p role="status">{MESSAGES[status]}</p>}
+      <form action={sendLink}>
+        <label htmlFor="email">Email</label>{' '}
+        <input id="email" name="email" type="email" autoComplete="email" required />{' '}
+        <button type="submit">Email me a link</button>
+      </form>
+    </main>
+  )
+}

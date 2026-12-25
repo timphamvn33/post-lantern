@@ -1,0 +1,14 @@
+import Link from 'next/link'
+import { signOut } from './signout/actions'
+
+export function Nav() {
+  return (
+    <nav>
+      <Link href="/settings">Business</Link> <Link href="/facts">Prices and offers</Link>{' '}
+      <Link href="/photos">Photos</Link>
+      <form action={signOut}>
+        <button type="submit">Sign out</button>
+      </form>
+    </nav>
+  )
+}

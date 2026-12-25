@@ -1,0 +1,28 @@
+'use server'
+
+import { headers } from 'next/headers'
+import { redirect } from 'next/navigation'
+import { consumeLogin, requestLogin } from '@/auth/login'
+import { getDb } from '@/db/client'
+import { getEnv } from '@/env'
+import { getMailer } from '@/mail/mailer'
+import { findBusinessId, setSessionCookie } from '@/web/current-user'
+
+export async function sendLink(form: FormData) {
+  // The last entry is the one added by the nearest server, not one the visitor supplied.
+  const ip = (await headers()).get('x-forwarded-for')?.split(',').at(-1)?.trim() || 'unknown'
+  const result = await requestLogin(getDb(), getMailer(), {
+    email: String(form.get('email') ?? ''),
+    ip,
+    appUrl: getEnv().APP_URL,
+  })
+  // Same answer whether or not the address has an account.
+  redirect(result.ok ? '/signin?status=sent' : `/signin?status=${result.reason}`)
+}
+
+export async function confirmSignIn(form: FormData) {
+  const result = await consumeLogin(getDb(), String(form.get('token') ?? ''))
+  if (!result) redirect('/signin?status=bad_link')
+  await setSessionCookie(result.sessionToken)
+  redirect((await findBusinessId(result.userId)) ? '/settings' : '/setup')
+}

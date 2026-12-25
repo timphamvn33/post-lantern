@@ -19,6 +19,7 @@ test('connect, draft, approve, publish, reply, and delete the account', async ({
   const jpeg = await sharp({ create: { width: 300, height: 200, channels: 3, background: '#358' } }).jpeg().toBuffer()
   await page.getByLabel('Add a photo or short video').setInputFiles({ name: 'shop.jpg', mimeType: 'image/jpeg', buffer: jpeg })
   await page.getByLabel(/I have the right/).check()
+  await page.getByLabel('Let the AI write a post about this photo').uncheck()
   await page.getByRole('button', { name: 'Upload' }).click()
   await expect(page.getByRole('status')).toHaveText('Photo added.')
 

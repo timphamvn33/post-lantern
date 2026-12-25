@@ -47,6 +47,12 @@ const MESSAGES: Record<string, string> = {
   no_consent: 'To use the AI writer, open Account and click "I agree" first.',
   ai_limit: 'You have used all the AI drafts for today. Try again tomorrow, or write the post yourself.',
   ai_failed: 'The AI could not write this one. Try again or write it yourself.',
+  added_drafted: 'Photo added and a draft written. Read it under Waiting for you.',
+  added_ai_failed: 'Photo added. The AI could not write a post just now: use Add a post now to try again.',
+  added_no_consent: 'Photo added. To have the AI write posts, open Account and click "I agree".',
+  added_ai_limit: 'Photo added. You have used all the AI drafts for today.',
+  added_no_plan: 'Photo added. Choose a plan under Billing to have posts written.',
+  added_no_ai: 'Photo added.',
   schedule_saved: 'Schedule saved.',
   schedule_days: 'Choose at least one posting day.',
   schedule_invalid: 'Check the posting time and time zone, then save again.',
@@ -242,6 +248,9 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
             <input type="checkbox" name="rights" required /> I have the right to use this photo or video, and permission from
             anyone who can be recognised in it.
           </label>
+          {getWriter() !== null && (
+            <label><input type="checkbox" name="draft" defaultChecked /> Let the AI write a post about this photo</label>
+          )}
           <button type="submit">Upload</button>
         </form>
         <ul className="grid">
@@ -260,7 +269,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
       <section>
         <h2>Add a post now</h2>
         <form action={createNow}>
-          <label>Your words, or notes for the AI<textarea name="message" rows={3} maxLength={2000} /></label>
+          <label>Your words, or notes for the AI<textarea name="message" rows={3} maxLength={2000} placeholder="Leave empty and the AI writes about the photo you choose." /></label>
           <label>
             Photo or video
             <select name="photoId" defaultValue="">

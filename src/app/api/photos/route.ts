@@ -1,10 +1,14 @@
 import { NextResponse, type NextRequest } from 'next/server'
+import { getWriter } from '@/ai'
 import { allow } from '@/auth/rate-limit'
+import { billing, planAllows } from '@/billing/billing'
 import { getDb } from '@/db/client'
+import type { TenantContext } from '@/db/tenant'
 import { getEnv } from '@/env'
 import { addPhoto } from '@/photos/photos'
 import { MAX_VIDEO_BYTES } from '@/photos/video'
 import { localStorage } from '@/photos/storage'
+import { writeNow } from '@/posts/draft'
 import { currentUser, findBusinessId } from '@/web/current-user'
 import { isSameOrigin } from '@/web/origin'
 
@@ -34,6 +38,18 @@ export async function POST(request: NextRequest) {
     data: Buffer.from(await file.arrayBuffer()),
     rightsConfirmed: form.get('rights') === 'on',
   })
-  const added = file.type.startsWith('video/') ? 'video_added' : 'added'
-  return back(result.ok ? added : result.reason)
+  if (!result.ok) return back(result.reason)
+  // The AI cannot watch videos, so only photos get a post written for them.
+  if (file.type.startsWith('video/')) return back('video_added')
+  if (form.get('draft') !== 'on') return back('added')
+  return back(await draftFor({ userId: user.userId, businessId }, result.id))
+}
+
+/** Writes a draft about the new photo. It waits for approval like any other. */
+async function draftFor(ctx: TenantContext, photoId: string) {
+  const db = getDb()
+  if (billing() && !(await planAllows(db, ctx))) return 'added_no_plan'
+  const deps = { writer: getWriter(), storage: localStorage(getEnv().DATA_DIR) }
+  const written = await writeNow(db, deps, ctx, { text: '', useAi: true, photoId })
+  return written.ok ? 'added_drafted' : (`added_${written.reason}` as const)
 }

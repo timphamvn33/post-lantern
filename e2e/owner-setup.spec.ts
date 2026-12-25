@@ -40,6 +40,7 @@ test('an owner sets up a business, and another cannot see its photo', async ({ p
   const jpeg = await sharp({ create: { width: 300, height: 200, channels: 3, background: '#c33' } }).jpeg().toBuffer()
   await page.getByLabel('Add a photo or short video').setInputFiles({ name: 'nails.jpg', mimeType: 'image/jpeg', buffer: jpeg })
   await page.getByLabel(/I have the right/).check()
+  await page.getByLabel('Let the AI write a post about this photo').uncheck()
   await page.getByRole('button', { name: 'Upload' }).click()
   await expect(page.getByRole('status')).toHaveText('Photo added.')
   const image = page.getByRole('img', { name: 'Uploaded photo' })

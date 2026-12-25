@@ -1,0 +1,73 @@
+import { randomUUID } from 'node:crypto'
+import { count, desc, eq } from 'drizzle-orm'
+import { z } from 'zod'
+import { audit } from '@/db/audit'
+import type { Db } from '@/db/client'
+import { photos } from '@/db/schema'
+import { withTenant, type TenantContext } from '@/db/tenant'
+import { processImage } from './process'
+import type { PhotoStorage } from './storage'
+
+export const MAX_PHOTOS = 200
+
+export type AddPhotoResult =
+  | { ok: true; id: string }
+  | { ok: false; reason: 'rights' | 'limit' | 'too_large' | 'unsupported' | 'heic' }
+
+export async function addPhoto(
+  db: Db,
+  storage: PhotoStorage,
+  ctx: TenantContext,
+  input: { data: Buffer; rightsConfirmed: boolean },
+): Promise<AddPhotoResult> {
+  if (!input.rightsConfirmed) return { ok: false, reason: 'rights' }
+  const image = await processImage(input.data)
+  if (!image.ok) return image
+
+  return withTenant(db, ctx, async (tx): Promise<AddPhotoResult> => {
+    const [existing] = await tx.select({ id: photos.id }).from(photos).where(eq(photos.sha256, image.sha256))
+    if (existing) return { ok: true, id: existing.id }
+    const [{ n }] = await tx.select({ n: count() }).from(photos)
+    if (n >= MAX_PHOTOS) return { ok: false, reason: 'limit' }
+
+    const storageKey = `${ctx.businessId}/${randomUUID()}.jpg`
+    const [row] = await tx
+      .insert(photos)
+      .values({
+        businessId: ctx.businessId,
+        storageKey,
+        sha256: image.sha256,
+        width: image.width,
+        height: image.height,
+        bytes: image.data.length,
+        rightsConfirmedAt: new Date(),
+      })
+      .returning({ id: photos.id })
+    await audit(tx, { ...ctx, action: 'photo.added', targetId: row.id })
+    // Inside the transaction: if the file cannot be written, the row is not kept.
+    await storage.put(storageKey, image.data)
+    return { ok: true, id: row.id }
+  })
+}
+
+export async function listPhotos(db: Db, ctx: TenantContext) {
+  return withTenant(db, ctx, (tx) => tx.select().from(photos).orderBy(desc(photos.createdAt)))
+}
+
+export async function getPhoto(db: Db, storage: PhotoStorage, ctx: TenantContext, id: string): Promise<Buffer | null> {
+  if (!z.uuid().safeParse(id).success) return null
+  const [row] = await withTenant(db, ctx, (tx) =>
+    tx.select({ storageKey: photos.storageKey }).from(photos).where(eq(photos.id, id)),
+  )
+  return row ? storage.get(row.storageKey) : null
+}
+
+export async function deletePhoto(db: Db, storage: PhotoStorage, ctx: TenantContext, id: string): Promise<void> {
+  if (!z.uuid().safeParse(id).success) return
+  const removed = await withTenant(db, ctx, async (tx) => {
+    const [row] = await tx.delete(photos).where(eq(photos.id, id)).returning({ storageKey: photos.storageKey })
+    if (row) await audit(tx, { ...ctx, action: 'photo.deleted', targetId: id })
+    return row
+  })
+  if (removed) await storage.delete(removed.storageKey)
+}

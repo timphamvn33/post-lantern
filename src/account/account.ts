@@ -1,3 +1,4 @@
+import { safely } from '@/db/errors'
 import { randomBytes } from 'node:crypto'
 import { and, eq, inArray, isNull, lt, or } from 'drizzle-orm'
 import { PAID } from '@/billing/billing'
@@ -22,7 +23,7 @@ export type DeleteDeps = {
 }
 
 /** Deletes the business, the sign-in and the photo files. It cannot be undone. */
-export async function deleteAccount(db: Db, deps: DeleteDeps, ctx: TenantContext): Promise<'deleted' | 'billing'> {
+async function deleteAccountQuery(db: Db, deps: DeleteDeps, ctx: TenantContext): Promise<'deleted' | 'billing'> {
   // First, so nobody is billed for an account that no longer exists.
   if (deps.cancelSubscription) {
     if (!(await deps.cancelSubscription(ctx.businessId))) return 'billing'
@@ -47,9 +48,10 @@ export async function deleteAccount(db: Db, deps: DeleteDeps, ctx: TenantContext
   await deps.storage.deleteAll(ctx.businessId)
   return 'deleted'
 }
+export const deleteAccount = safely(deleteAccountQuery)
 
 /** Meta's data deletion callback: removes what came from Facebook for that person. */
-export async function deleteFacebookData(db: Db, fbUserId: string): Promise<string> {
+async function deleteFacebookDataQuery(db: Db, fbUserId: string): Promise<string> {
   const code = randomBytes(8).toString('hex')
   await db.transaction(async (tx) => {
     const rows = await tx
@@ -66,6 +68,7 @@ export async function deleteFacebookData(db: Db, fbUserId: string): Promise<stri
   })
   return code
 }
+export const deleteFacebookData = safely(deleteFacebookDataQuery)
 
 export async function setAiConsent(db: Db, ctx: TenantContext, agreed: boolean): Promise<void> {
   await withTenant(db, ctx, async (tx) => {
@@ -76,15 +79,17 @@ export async function setAiConsent(db: Db, ctx: TenantContext, agreed: boolean):
   })
 }
 
-export async function signOutEverywhere(db: Db, userId: string): Promise<void> {
+async function signOutEverywhereQuery(db: Db, userId: string): Promise<void> {
   await db.delete(sessions).where(eq(sessions.userId, userId))
 }
+export const signOutEverywhere = safely(signOutEverywhereQuery)
 
 /** Removes expired sign-in records. Some hold email addresses. */
-export async function purgeExpired(db: Db, now = new Date()): Promise<void> {
+async function purgeExpiredQuery(db: Db, now = new Date()): Promise<void> {
   const dayAgo = new Date(now.getTime() - 86_400_000)
   await db.delete(loginTokens).where(or(lt(loginTokens.expiresAt, dayAgo), lt(loginTokens.usedAt, dayAgo)))
   await db.delete(sessions).where(lt(sessions.expiresAt, now))
   await db.delete(connectSessions).where(lt(connectSessions.expiresAt, now))
   await db.delete(rateEvents).where(lt(rateEvents.at, new Date(now.getTime() - 2 * 86_400_000)))
 }
+export const purgeExpired = safely(purgeExpiredQuery)

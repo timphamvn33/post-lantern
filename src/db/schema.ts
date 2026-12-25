@@ -140,6 +140,8 @@ export const posts = pgTable(
     slotKey: text('slot_key'),
     status: text('status').notNull().default('DRAFT'),
     message: text('message').notNull(),
+    // What the owner asked for, so that "write it again" still knows.
+    note: text('note'),
     photoId: uuid('photo_id').references(() => photos.id, { onDelete: 'set null' }),
     scheduledAt: time('scheduled_at').notNull(),
     warnings: jsonb('warnings').$type<Warning[]>().notNull().default([]),

@@ -67,6 +67,7 @@ async function ownPhotoId(db: Db, ctx: TenantContext, photoId: string | null | u
 }
 
 export type NewPost = {
+  note?: string | null
   source: 'weekly' | 'now'
   message: string
   scheduledAt: Date
@@ -91,6 +92,7 @@ export async function createPost(db: Db, ctx: TenantContext, input: NewPost, now
         slotKey: input.slotKey,
         status: blocked(warnings) ? 'HELD' : 'PENDING_APPROVAL',
         message: input.message,
+        note: input.note,
         photoId,
         scheduledAt: input.scheduledAt,
         warnings,

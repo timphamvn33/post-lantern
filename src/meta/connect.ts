@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { open, seal } from '@/crypto/secrets'
 import { audit } from '@/db/audit'
 import type { Db } from '@/db/client'
-import { isUniqueViolation } from '@/db/errors'
+import { isUniqueViolation, safely } from '@/db/errors'
 import { connectSessions, pageConnections, posts } from '@/db/schema'
 import { withTenant, type TenantContext } from '@/db/tenant'
 import { INBOX_SCOPES, MetaError, PUBLISH_SCOPES, type MetaClient } from './client'
@@ -61,7 +61,7 @@ export async function pendingPages(db: Db, key: Buffer, ctx: TenantContext, now 
   return (await readPending(db, key, ctx, now))?.pages.map(({ id, name }) => ({ id, name })) ?? []
 }
 
-export async function choosePage(
+async function choosePageQuery(
   db: Db,
   meta: MetaClient,
   key: Buffer,
@@ -117,6 +117,7 @@ export async function choosePage(
   }
   return 'connected'
 }
+export const choosePage = safely(choosePageQuery)
 
 export async function getConnection(db: Db, ctx: TenantContext) {
   const [row] = await withTenant(db, ctx, (tx) =>
@@ -150,7 +151,7 @@ export async function markNeedsReconnect(db: Db, ctx: TenantContext): Promise<vo
   })
 }
 
-export async function disconnect(db: Db, meta: MetaClient | null, key: Buffer, ctx: TenantContext): Promise<void> {
+async function disconnectQuery(db: Db, meta: MetaClient | null, key: Buffer, ctx: TenantContext): Promise<void> {
   const [row] = await withTenant(db, ctx, (tx) =>
     tx.select().from(pageConnections).where(eq(pageConnections.businessId, ctx.businessId)),
   )
@@ -174,3 +175,4 @@ export async function disconnect(db: Db, meta: MetaClient | null, key: Buffer, c
     await audit(tx, { ...ctx, action: 'page.disconnected' })
   })
 }
+export const disconnect = safely(disconnectQuery)

@@ -24,3 +24,31 @@ export function withoutData(error: unknown): unknown {
   }
   return error
 }
+
+/** For functions that query as the database owner, outside withTenant. */
+export function safely<A extends unknown[], R>(fn: (...args: A) => Promise<R>): (...args: A) => Promise<R> {
+  return async (...args) => {
+    try {
+      return await fn(...args)
+    } catch (error) {
+      throw withoutData(error)
+    }
+  }
+}
+
+const HINTS: Record<string, string> = {
+  '28P01': 'the database password in DATABASE_URL is not the one the database was created with',
+  ECONNREFUSED: 'the database is not running. Start Docker Desktop, then the database (see README)',
+  '3D000': 'the database named in DATABASE_URL does not exist',
+  '42P01': 'database tables are missing. Run: pnpm db:migrate',
+  '42703': 'the database is out of date. Run: pnpm db:migrate',
+}
+
+/** What to print in a log. Never the message, which can hold personal data. */
+export function explain(error: unknown): string {
+  const name = error instanceof Error ? error.name : 'unknown'
+  for (let e = error as { code?: unknown; cause?: unknown } | undefined; e; e = e.cause as typeof e) {
+    if (typeof e.code === 'string') return HINTS[e.code] ? `${HINTS[e.code]} (${e.code})` : `${name} (${e.code})`
+  }
+  return name
+}

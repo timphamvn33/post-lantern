@@ -1,3 +1,4 @@
+import { safely } from '@/db/errors'
 import { and, asc, desc, eq, inArray, lt } from 'drizzle-orm'
 import { z } from 'zod'
 import { WriterError, type Writer } from '@/ai/writer'
@@ -49,7 +50,7 @@ const messageValue = z.object({
 })
 
 /** Stores what Meta sent. The caller has already verified the signature. */
-export async function receive(db: Db, payload: unknown): Promise<void> {
+async function receiveQuery(db: Db, payload: unknown): Promise<void> {
   const parsed = event.safeParse(payload)
   if (!parsed.success) return
   for (const entry of parsed.data.entry) {
@@ -86,6 +87,7 @@ export async function receive(db: Db, payload: unknown): Promise<void> {
     )
   }
 }
+export const receive = safely(receiveQuery)
 
 export async function listInbox(db: Db, ctx: TenantContext): Promise<InboxItem[]> {
   return withTenant(db, ctx, (tx) =>
@@ -253,6 +255,7 @@ export async function processInbox(db: Db, deps: InboxDeps, ctx: TenantContext, 
 }
 
 /** Other people's words are not kept for ever. */
-export async function purgeInbox(db: Db, now = new Date()): Promise<void> {
+async function purgeInboxQuery(db: Db, now = new Date()): Promise<void> {
   await db.delete(inboxItems).where(lt(inboxItems.receivedAt, new Date(now.getTime() - 90 * 86_400_000)))
 }
+export const purgeInbox = safely(purgeInboxQuery)

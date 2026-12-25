@@ -1,14 +1,11 @@
-import { existsSync } from 'node:fs'
-import { homedir } from 'node:os'
-import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { getDb } from '@/db/client'
+import { explain } from '@/db/errors'
+import { loadSettings } from '@/settings-file'
 import { runContent, runPublishing } from './jobs'
 import { jobDeps } from './wiring'
 
-// The same file the web app reads.
-const envFile = join(homedir(), '.fb-autopilot', '.env')
-if (existsSync(envFile)) process.loadEnvFile(envFile)
+loadSettings()
 
 const EVERY_MS = 30_000
 const stop = new AbortController()
@@ -24,7 +21,7 @@ async function main() {
       try {
         await run(db, deps)
       } catch (error) {
-        console.error(`${name} pass failed: ${error instanceof Error ? error.name : 'unknown'}`)
+        console.error(`${name} pass failed: ${explain(error)}`)
       }
       await sleep(EVERY_MS, undefined, { signal: stop.signal }).catch(() => {})
     }

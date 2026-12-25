@@ -1,3 +1,4 @@
+import { safely } from '@/db/errors'
 import { eq } from 'drizzle-orm'
 import Stripe from 'stripe'
 import type { Db } from '@/db/client'
@@ -38,7 +39,7 @@ export async function planAllows(db: Db, ctx: TenantContext): Promise<boolean> {
   return row !== null && PAID.includes(row.status)
 }
 
-export async function checkoutUrl(
+async function checkoutUrlQuery(
   db: Db,
   api: StripeApi,
   config: BillingConfig,
@@ -64,6 +65,7 @@ export async function checkoutUrl(
   })
   return session.url!
 }
+export const checkoutUrl = safely(checkoutUrlQuery)
 
 export async function portalUrl(db: Db, api: StripeApi, ctx: TenantContext, appUrl: string): Promise<string | null> {
   const row = await getSubscription(db, ctx)
@@ -111,7 +113,7 @@ async function sync(db: Db, api: StripeApi, config: BillingConfig, subscriptionI
   await db.insert(subscriptions).values(row).onConflictDoUpdate({ target: subscriptions.businessId, set: row })
 }
 
-export async function handleStripeEvent(
+async function handleStripeEventQuery(
   db: Db,
   api: StripeApi,
   config: BillingConfig,
@@ -124,9 +126,10 @@ export async function handleStripeEvent(
     await sync(db, api, config, (event.data.object as Stripe.Subscription).id)
   }
 }
+export const handleStripeEvent = safely(handleStripeEventQuery)
 
 /** Ends everything that could still charge this business. False if Stripe could not be reached. */
-export async function cancelSubscription(db: Db, api: StripeApi, businessId: string): Promise<boolean> {
+async function cancelSubscriptionQuery(db: Db, api: StripeApi, businessId: string): Promise<boolean> {
   const [row] = await db.select().from(subscriptions).where(eq(subscriptions.businessId, businessId))
   if (!row) return true
   try {
@@ -141,3 +144,4 @@ export async function cancelSubscription(db: Db, api: StripeApi, businessId: str
     return false
   }
 }
+export const cancelSubscription = safely(cancelSubscriptionQuery)

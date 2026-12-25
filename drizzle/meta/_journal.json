@@ -36,6 +36,13 @@
       "when": 1798174203760,
       "tag": "0004_tenant_rls_stage2",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798221562237,
+      "tag": "0005_supreme_big_bertha",
+      "breakpoints": true
     }
   ]
 }

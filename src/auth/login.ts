@@ -1,3 +1,4 @@
+import { safely } from '@/db/errors'
 import { and, eq, gt, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import type { Db } from '@/db/client'
@@ -12,7 +13,7 @@ const emailSchema = z.string().trim().toLowerCase().pipe(z.email().max(254))
 
 export type LoginRequestResult = { ok: true } | { ok: false; reason: 'invalid_email' | 'rate_limited' }
 
-export async function requestLogin(
+async function requestLoginQuery(
   db: Db,
   mailer: Mailer,
   input: { email: string; ip: string; appUrl: string },
@@ -33,17 +34,19 @@ export async function requestLogin(
   await mailer.sendLoginLink(email, `${input.appUrl}/signin/confirm?token=${token}`)
   return { ok: true }
 }
+export const requestLogin = safely(requestLoginQuery)
 
 const usable = (token: string, now: Date) =>
   and(eq(loginTokens.tokenHash, hashToken(token)), isNull(loginTokens.usedAt), gt(loginTokens.expiresAt, now))
 
 /** The address a link would sign in, without using the link. */
-export async function peekLogin(db: Db, token: string, now = new Date()): Promise<string | null> {
+async function peekLoginQuery(db: Db, token: string, now = new Date()): Promise<string | null> {
   const [row] = await db.select({ email: loginTokens.email }).from(loginTokens).where(usable(token, now))
   return row?.email ?? null
 }
+export const peekLogin = safely(peekLoginQuery)
 
-export async function consumeLogin(
+async function consumeLoginQuery(
   db: Db,
   token: string,
   now = new Date(),
@@ -60,3 +63,4 @@ export async function consumeLogin(
   const [user] = await db.select({ id: users.id }).from(users).where(eq(users.email, claimed.email))
   return { userId: user.id, sessionToken: await startSession(db, user.id, now) }
 }
+export const consumeLogin = safely(consumeLoginQuery)

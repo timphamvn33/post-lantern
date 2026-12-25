@@ -85,8 +85,19 @@ export function graphClient(config: Config): MetaClient {
     },
 
     async listPages(userToken) {
-      const json = await call('GET', 'me/accounts', { fields: 'id,name,access_token,tasks', limit: '100', access_token: userToken })
-      const rows = (json.data ?? []) as { id: string; name: string; access_token?: string; tasks?: string[] }[]
+      type Row = { id: string; name: string; access_token?: string; tasks?: string[] }
+      const rows: Row[] = []
+      let after: string | undefined
+      // The cap stops a repeating cursor from looping for ever.
+      for (let page = 0; page < 20; page++) {
+        const json = await call('GET', 'me/accounts', {
+          fields: 'id,name,access_token,tasks', limit: '100', access_token: userToken, ...(after && { after }),
+        })
+        rows.push(...((json.data ?? []) as Row[]))
+        const paging = json.paging as { next?: string; cursors?: { after?: string } } | undefined
+        after = paging?.next ? paging.cursors?.after : undefined
+        if (!after) break
+      }
       return rows.flatMap((p) => (p.access_token ? [{ id: p.id, name: p.name, accessToken: p.access_token, tasks: p.tasks ?? [] }] : []))
     },
 

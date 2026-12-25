@@ -1,3 +1,4 @@
+import { explain } from '@/db/errors'
 import { eq } from 'drizzle-orm'
 import { purgeExpired } from '@/account/account'
 import { allow } from '@/auth/rate-limit'
@@ -161,7 +162,7 @@ async function forEachBusiness(db: Db, deps: JobDeps, work: (owner: Owner) => Pr
       await work({ ctx, email })
     } catch (error) {
       // The error text may hold personal data, so only its kind is logged.
-      log(`Job failed for business ${ctx.businessId}: ${error instanceof Error ? error.name : 'unknown'}`)
+      log(`Job failed for business ${ctx.businessId}: ${explain(error)}`)
     }
   }
 }

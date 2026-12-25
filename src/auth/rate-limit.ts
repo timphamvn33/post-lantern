@@ -1,9 +1,10 @@
+import { safely } from '@/db/errors'
 import { and, eq, gt, lt, count, sql } from 'drizzle-orm'
 import type { Db } from '@/db/client'
 import { rateEvents } from '@/db/schema'
 
 /** True and records the attempt when fewer than `limit` attempts happened in the window. */
-export async function allow(db: Db, key: string, limit: number, windowMs: number, now: Date): Promise<boolean> {
+async function allowQuery(db: Db, key: string, limit: number, windowMs: number, now: Date): Promise<boolean> {
   return db.transaction(async (tx) => {
     // Serialise attempts for one key so parallel requests cannot all pass.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${key}))`)
@@ -18,3 +19,4 @@ export async function allow(db: Db, key: string, limit: number, windowMs: number
     return true
   })
 }
+export const allow = safely(allowQuery)

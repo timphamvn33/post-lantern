@@ -158,7 +158,7 @@ export async function writeNow(
   const photo = input.photoId ? await loadPhoto(db, deps.storage, ctx, input.photoId) : null
   try {
     const written = await compose(deps.writer, source, { photo, at, note: text || null, topic: null })
-    return { ok: true, post: await createPost(db, ctx, { source: 'now', scheduledAt: at, photoId: input.photoId, ...written }, now) }
+    return { ok: true, post: await createPost(db, ctx, { source: 'now', scheduledAt: at, photoId: input.photoId, note: text || null, ...written }, now) }
   } catch (error) {
     if (!(error instanceof WriterError)) throw error
     return { ok: false, reason: 'ai_failed' }
@@ -178,7 +178,7 @@ export async function rewritePost(db: Db, deps: DraftDeps, ctx: TenantContext, i
   const source = await material(db, ctx, at)
   const photo = post.photoId ? await loadPhoto(db, deps.storage, ctx, post.photoId) : null
   try {
-    const written = await compose(deps.writer, source, { photo, at, note: null, topic: null })
+    const written = await compose(deps.writer, source, { photo, at, note: post.note, topic: null })
     return await editPost(db, ctx, id, written, now)
   } catch (error) {
     if (!(error instanceof WriterError)) throw error

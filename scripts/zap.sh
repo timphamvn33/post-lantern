@@ -19,7 +19,7 @@ for _ in $(seq 1 60); do docker exec "$NAME" pg_isready -h 127.0.0.1 -U postgres
 export DATABASE_URL="$URL" APP_URL=http://localhost:3100 DATA_DIR="$(mktemp -d)" META_FAKE=1 AI_FAKE=1 META_INBOX=1 \
   META_APP_ID= META_APP_SECRET=zap-secret META_CONFIG_ID= TOKEN_KEY= ANTHROPIC_API_KEY= RESEND_API_KEY= MAIL_FROM= \
   STRIPE_SECRET_KEY= STRIPE_WEBHOOK_SECRET= STRIPE_PRICE_STARTER= STRIPE_PRICE_PRO=
-pnpm exec drizzle-kit migrate >/dev/null
+pnpm db:migrate >/dev/null
 TOKEN="$(pnpm exec tsx scripts/zap-seed.ts)"
 pnpm exec next build >/dev/null
 node node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3100 >/dev/null 2>&1 &

@@ -22,7 +22,7 @@ let mailer: Mailer
 beforeEach(async () => {
   db = await createTestDb()
   links = []
-  mailer = { sendLoginLink: async (to, url) => void links.push({ to, url }) }
+  mailer = { send: async () => {}, sendLoginLink: async (to, url) => void links.push({ to, url }) }
 })
 
 async function linkFor(email: string, ip = '10.0.0.1', now = T0): Promise<string> {

@@ -164,18 +164,21 @@ export async function editPost(
   db: Db,
   ctx: TenantContext,
   id: string,
-  change: { message: string; photoId?: string | null },
+  change: { message: string; photoId?: string | null; extraWarnings?: Warning[] },
   now = new Date(),
 ): Promise<boolean> {
   const post = await getPost(db, ctx, id)
   if (!post || !OPEN_STATES.includes(post.status)) return false
   const photoId = change.photoId === undefined ? post.photoId : await ownPhotoId(db, ctx, change.photoId)
   // The photo warning belongs to the photo, so it goes when the photo does.
-  const photoFlag = post.photoFlag && photoId === post.photoId
+  const fresh = change.extraWarnings ?? []
+  const photoFlag = fresh.some((w) => w.code === 'photo') || (post.photoFlag && photoId === post.photoId)
   const at = post.scheduledAt > now ? post.scheduledAt : now
   const warnings = [
     ...(await checkText(db, ctx, change.message, at)),
-    ...(photoFlag ? post.warnings.filter((w) => w.code === 'photo') : []),
+    ...fresh,
+    // A rewrite brings its own photo warning; an owner's edit keeps the earlier one.
+    ...(photoFlag && !fresh.some((w) => w.code === 'photo') ? post.warnings.filter((w) => w.code === 'photo') : []),
   ]
   return withTenant(db, ctx, async (tx) => {
     const rows = await tx

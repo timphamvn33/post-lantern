@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import sharp from 'sharp'
 import { beforeEach, describe, expect, test } from 'vitest'
+import { setAiConsent } from '@/account/account'
 import { fakeWriter } from '@/ai/fake'
 import { WriterError, type Writer } from '@/ai/writer'
 import type { Db } from '@/db/client'
@@ -43,6 +44,21 @@ describe('times', () => {
   })
   test('a week has a slot on each posting day', () => {
     expect(slots().map((s) => s.key)).toEqual(['2026-12-28', '2026-12-30', '2027-01-01'])
+  })
+})
+
+describe('why the AI will not write', () => {
+  const ask = () => writeNow(db, { writer, storage }, a, { text: 'fall colors', useAi: true }, now)
+
+  test('says the owner has not agreed', async () => {
+    await setAiConsent(db, a, false)
+    expect(await ask()).toEqual({ ok: false, reason: 'no_consent' })
+  })
+
+  test('says the day limit is used up', async () => {
+    await setAiConsent(db, a, true)
+    for (let i = 0; i < 40; i++) await ask()
+    expect(await ask()).toEqual({ ok: false, reason: 'ai_limit' })
   })
 })
 

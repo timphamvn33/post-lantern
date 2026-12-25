@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
+import { hasConsent } from '@/business/consent'
 import { getWriter } from '@/ai'
 import { billing, getSubscription, planAllows, PLANS, type PlanId } from '@/billing/billing'
 import { getDb } from '@/db/client'
@@ -64,6 +65,7 @@ export async function draftWeekNow() {
   const writer = getWriter()
   if (!writer) done('no_ai')
   const db = getDb()
+  if (!(await hasConsent(db, ctx, 'ai_processing'))) done('no_consent')
   const stripe = billing()
   if (stripe && !(await planAllows(db, ctx))) done('no_plan')
   const profile = (await getProfile(db, ctx))!
@@ -95,6 +97,7 @@ export async function rewrite(form: FormData) {
   const ctx = await requireBusiness()
   const writer = getWriter()
   if (!writer) done('no_ai')
+  if (!(await hasConsent(getDb(), ctx, 'ai_processing'))) done('no_consent')
   if (await planMissing(ctx)) done('no_plan')
   const ok = await rewritePost(getDb(), { writer: writer!, storage: storage() }, ctx, field(form, 'id'))
   done(ok ? 'saved' : 'ai_failed')

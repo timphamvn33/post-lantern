@@ -90,8 +90,11 @@ async function compose(
   return { message, extraWarnings }
 }
 
-const mayUseAi = async (db: Db, ctx: TenantContext, now: Date) =>
-  (await hasConsent(db, ctx, 'ai_processing')) && (await allow(db, `draft:${ctx.businessId}`, DAILY_AI_LIMIT, 86_400_000, now))
+/** Why this business cannot use the AI just now. Null means it may, and counts one use. */
+async function aiBlock(db: Db, ctx: TenantContext, now: Date): Promise<'no_consent' | 'ai_limit' | null> {
+  if (!(await hasConsent(db, ctx, 'ai_processing'))) return 'no_consent'
+  return (await allow(db, `draft:${ctx.businessId}`, DAILY_AI_LIMIT, 86_400_000, now)) ? null : 'ai_limit'
+}
 
 export async function draftSlots(
   db: Db,
@@ -117,7 +120,7 @@ export async function draftSlots(
         .where(and(eq(posts.businessId, ctx.businessId), eq(posts.weekStart, weekStart), notInArray(posts.status, ['CANCELLED']))),
     )
     if (week.limit !== undefined && inWeek.length >= week.limit) continue
-    if (!(await mayUseAi(db, ctx, now))) break
+    if (await aiBlock(db, ctx, now)) break
     const photo = await nextPhoto(db, deps.storage, ctx, slot.at)
     const topics = source.business.topics
     try {
@@ -137,7 +140,7 @@ export async function draftSlots(
   return result
 }
 
-export type WriteNowResult = { ok: true; post: Post } | { ok: false; reason: 'empty' | 'no_ai' | 'ai_failed' }
+export type WriteNowResult = { ok: true; post: Post } | { ok: false; reason: 'empty' | 'no_ai' | 'no_consent' | 'ai_limit' | 'ai_failed' }
 
 /** A post the owner asks for outside the weekly batch. It still needs approval. */
 export async function writeNow(
@@ -153,7 +156,9 @@ export async function writeNow(
     if (!text) return { ok: false, reason: 'empty' }
     return { ok: true, post: await createPost(db, ctx, { source: 'now', message: text, scheduledAt: at, photoId: input.photoId }, now) }
   }
-  if (!deps.writer || !(await mayUseAi(db, ctx, now))) return { ok: false, reason: 'no_ai' }
+  if (!deps.writer) return { ok: false, reason: 'no_ai' }
+  const block = await aiBlock(db, ctx, now)
+  if (block) return { ok: false, reason: block }
   const source = await material(db, ctx, at)
   const photo = input.photoId ? await loadPhoto(db, deps.storage, ctx, input.photoId) : null
   try {
@@ -174,7 +179,7 @@ async function loadPhoto(db: Db, storage: PhotoStorage, ctx: TenantContext, phot
 
 export async function rewritePost(db: Db, deps: DraftDeps, ctx: TenantContext, id: string, now = new Date()): Promise<boolean> {
   const post = await getPost(db, ctx, id)
-  if (!post || !OPEN_STATES.includes(post.status) || !(await mayUseAi(db, ctx, now))) return false
+  if (!post || !OPEN_STATES.includes(post.status) || (await aiBlock(db, ctx, now))) return false
   const at = post.scheduledAt > now ? post.scheduledAt : now
   const source = await material(db, ctx, at)
   const photo = post.photoId ? await loadPhoto(db, deps.storage, ctx, post.photoId) : null

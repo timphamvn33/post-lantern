@@ -1,0 +1,83 @@
+import { randomBytes } from 'node:crypto'
+import { and, eq, inArray, isNull, lt, or } from 'drizzle-orm'
+import { AI_CONSENT_VERSION } from '@/business/consent'
+import { audit } from '@/db/audit'
+import type { Db } from '@/db/client'
+import {
+  businesses, connectSessions, consents, dataDeletions, inboxItems, loginTokens, optOuts, pageConnections, photos,
+  rateEvents, sessions, users,
+} from '@/db/schema'
+import { withTenant, type TenantContext } from '@/db/tenant'
+import type { MetaClient } from '@/meta/client'
+import { disconnect } from '@/meta/connect'
+import type { PhotoStorage } from '@/photos/storage'
+
+export type DeleteDeps = {
+  meta: MetaClient | null
+  key: Buffer
+  storage: PhotoStorage
+  /** False when a paid subscription exists and could not be cancelled. */
+  cancelSubscription?: (businessId: string) => Promise<boolean>
+}
+
+/** Deletes the business, the sign-in and the photo files. It cannot be undone. */
+export async function deleteAccount(db: Db, deps: DeleteDeps, ctx: TenantContext): Promise<'deleted' | 'billing'> {
+  // First, so nobody is billed for an account that no longer exists.
+  if (deps.cancelSubscription && !(await deps.cancelSubscription(ctx.businessId))) return 'billing'
+  await disconnect(db, deps.meta, deps.key, ctx)
+
+  const files = await db.select({ key: photos.storageKey }).from(photos).where(eq(photos.businessId, ctx.businessId))
+  // The restricted role cannot delete a business, so this uses the owner connection.
+  await db.transaction(async (tx) => {
+    const [user] = await tx.select({ email: users.email }).from(users).where(eq(users.id, ctx.userId))
+    await tx.delete(businesses).where(eq(businesses.id, ctx.businessId))
+    if (user) {
+      await tx.delete(loginTokens).where(eq(loginTokens.email, user.email))
+      await tx.delete(rateEvents).where(eq(rateEvents.key, `login:email:${user.email}`))
+      await tx.delete(users).where(eq(users.id, ctx.userId))
+    }
+  })
+  for (const file of files) await deps.storage.delete(file.key)
+  return 'deleted'
+}
+
+/** Meta's data deletion callback: removes what came from Facebook for that person. */
+export async function deleteFacebookData(db: Db, fbUserId: string): Promise<string> {
+  const code = randomBytes(8).toString('hex')
+  await db.transaction(async (tx) => {
+    const rows = await tx
+      .select({ id: pageConnections.businessId })
+      .from(pageConnections)
+      .where(eq(pageConnections.fbUserId, fbUserId))
+    const ids = rows.map((r) => r.id)
+    if (ids.length) {
+      for (const table of [inboxItems, optOuts, connectSessions, pageConnections]) {
+        await tx.delete(table).where(inArray(table.businessId, ids))
+      }
+    }
+    await tx.insert(dataDeletions).values({ code })
+  })
+  return code
+}
+
+export async function setAiConsent(db: Db, ctx: TenantContext, agreed: boolean): Promise<void> {
+  await withTenant(db, ctx, async (tx) => {
+    const current = and(eq(consents.businessId, ctx.businessId), eq(consents.kind, 'ai_processing'), isNull(consents.revokedAt))
+    await tx.update(consents).set({ revokedAt: new Date() }).where(current)
+    if (agreed) await tx.insert(consents).values({ businessId: ctx.businessId, kind: 'ai_processing', version: AI_CONSENT_VERSION })
+    await audit(tx, { ...ctx, action: agreed ? 'consent.granted' : 'consent.revoked' })
+  })
+}
+
+export async function signOutEverywhere(db: Db, userId: string): Promise<void> {
+  await db.delete(sessions).where(eq(sessions.userId, userId))
+}
+
+/** Removes expired sign-in records. Some hold email addresses. */
+export async function purgeExpired(db: Db, now = new Date()): Promise<void> {
+  const dayAgo = new Date(now.getTime() - 86_400_000)
+  await db.delete(loginTokens).where(or(lt(loginTokens.expiresAt, dayAgo), lt(loginTokens.usedAt, dayAgo)))
+  await db.delete(sessions).where(lt(sessions.expiresAt, now))
+  await db.delete(connectSessions).where(lt(connectSessions.expiresAt, now))
+  await db.delete(rateEvents).where(lt(rateEvents.at, new Date(now.getTime() - 2 * 86_400_000)))
+}

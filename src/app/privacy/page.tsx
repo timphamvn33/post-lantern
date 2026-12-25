@@ -1,0 +1,39 @@
+import { getEnv } from '@/env'
+
+export const metadata = { title: 'Privacy policy - FB Autopilot' }
+
+export default function PrivacyPage() {
+  const contact = getEnv().SUPPORT_EMAIL
+  return (
+    <main>
+      <h1>Privacy policy</h1>
+      <p>Last updated December 24, 2026.</p>
+      <h2>What we collect</h2>
+      <ul>
+        <li>Your email address, used to sign you in and to send you reminders.</li>
+        <li>Business details, prices, offers, events and photos that you give us. Location data is removed from photos.</li>
+        <li>When you connect a Facebook Page: the Page name and ID, your app-specific Facebook user ID, and access tokens. Tokens are stored encrypted.</li>
+        <li>If you turn on the inbox: comments and messages sent to your Page, and the sender ID Facebook gives us.</li>
+        <li>If you subscribe: your subscription status. Card details go to Stripe and never reach us.</li>
+      </ul>
+      <h2>What we use it for</h2>
+      <p>To write drafts, publish the posts you approve, draft replies, and run your account. We do not sell your data and do not use it for advertising.</p>
+      <h2>Who receives it</h2>
+      <ul>
+        <li>Anthropic, our AI provider, receives business details, offers, photos, and (with the inbox) comment and message text, to write drafts. Anthropic may keep them for up to 30 days. You agree to this first and can withdraw it under Account.</li>
+        <li>Meta (Facebook) receives the posts and replies you approve.</li>
+        <li>Our email, payment and hosting providers, only to run the service. Data is stored in the United States.</li>
+      </ul>
+      <h2>How long we keep it</h2>
+      <p>Until you delete it or your account. Sign-in records are removed after about a day.</p>
+      <h2>Deleting your data</h2>
+      <ul>
+        <li>Disconnect your Page to delete the Facebook tokens.</li>
+        <li>Delete your account under Account. This removes your business, photos and posts from our systems. Posts already on your Page stay there.</li>
+        <li>Removing the app in your Facebook settings can send us a deletion request, which removes the Facebook data we hold.</li>
+      </ul>
+      <h2>Contact</h2>
+      <p>{contact ? <a href={`mailto:${contact}`}>{contact}</a> : 'A contact address will be published before launch.'}</p>
+    </main>
+  )
+}

@@ -3,6 +3,7 @@ import { and, count, desc, eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { audit } from '@/db/audit'
 import type { Db } from '@/db/client'
+import { isUniqueViolation } from '@/db/errors'
 import { photos, posts } from '@/db/schema'
 import { withTenant, type TenantContext } from '@/db/tenant'
 import { processImage } from './process'
@@ -24,7 +25,7 @@ export async function addPhoto(
   const image = await processImage(input.data)
   if (!image.ok) return image
 
-  return withTenant(db, ctx, async (tx): Promise<AddPhotoResult> => {
+  const save = () => withTenant(db, ctx, async (tx): Promise<AddPhotoResult> => {
     const [existing] = await tx.select({ id: photos.id })
       .from(photos)
       .where(and(eq(photos.businessId, ctx.businessId), eq(photos.sha256, image.sha256)))
@@ -50,6 +51,14 @@ export async function addPhoto(
     await storage.put(storageKey, image.data)
     return { ok: true, id: row.id }
   })
+
+  try {
+    return await save()
+  } catch (error) {
+    // Another request stored the same picture first; the second attempt finds it.
+    if (!isUniqueViolation(error)) throw error
+    return save()
+  }
 }
 
 export async function listPhotos(db: Db, ctx: TenantContext) {

@@ -15,7 +15,7 @@ export async function POST(request: NextRequest) {
   if (!isSameOrigin(request.headers.get('origin'), env.APP_URL)) return new NextResponse(null, { status: 403 })
   const user = await currentUser()
   const businessId = user && (await findBusinessId(user.userId))
-  if (!user || !businessId) return new NextResponse(null, { status: 401 })
+  if (!user || !businessId) return NextResponse.redirect(new URL('/signin', env.APP_URL), 303)
 
   // Refuse before reading the body. The extra allows for the form's own wrapping.
   const length = Number(request.headers.get('content-length'))

@@ -1,12 +1,16 @@
+import { getProfile } from '@/business/profile'
 import { getDb } from '@/db/client'
 import { listFacts } from '@/facts/facts'
+import { isActive, todayIn } from '@/facts/money'
 import { requireBusiness } from '@/web/current-user'
 import { Nav } from '../nav'
 import { removeFact } from './actions'
 import { FactForm } from './fact-form'
 
 export default async function FactsPage() {
-  const rows = await listFacts(getDb(), await requireBusiness())
+  const ctx = await requireBusiness()
+  const [rows, profile] = await Promise.all([listFacts(getDb(), ctx), getProfile(getDb(), ctx)])
+  const timezone = profile!.timezone
   return (
     <main>
       <Nav />
@@ -22,6 +26,7 @@ export default async function FactsPage() {
             {f.percentOff !== null && ` ${f.percentOff}% off`}
             {f.startsOn && ` from ${f.startsOn}`}
             {f.endsOn && ` until ${f.endsOn}`}
+            {!isActive(f, timezone, new Date()) && <em> ({f.startsOn && f.startsOn > todayIn(timezone, new Date()) ? 'not started' : 'ended'})</em>}
             <form action={removeFact}>
               <input type="hidden" name="id" value={f.id} />
               <button type="submit">Delete</button>

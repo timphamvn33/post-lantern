@@ -41,7 +41,7 @@ async function setUp(page: Page, name: string) {
 test('an owner sets up a business, and another cannot see its photo', async ({ page, browser }) => {
   const problems: string[] = []
   page.on('console', (m) => { if (m.type() === 'error') { problems.push(m.text()); console.log('BROWSER', m.text().slice(0, 900)) } })
-  page.on('pageerror', (e) => console.log('PAGEERROR', e.message.slice(0, 900)))
+  page.on('pageerror', (e) => problems.push(e.message))
   const run = Date.now()
 
   const response = await page.goto('/signin')

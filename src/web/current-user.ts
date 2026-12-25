@@ -19,6 +19,17 @@ export async function setSessionCookie(token: string): Promise<void> {
   })
 }
 
+export async function clearSessionCookie(): Promise<void> {
+  // A __Host- cookie can only be removed by a header that is itself Secure.
+  ;(await cookies()).set(sessionCookieName, '', {
+    httpOnly: true,
+    sameSite: 'lax',
+    path: '/',
+    secure: process.env.NODE_ENV === 'production',
+    maxAge: 0,
+  })
+}
+
 export async function currentUser(): Promise<{ userId: string } | null> {
   const token = (await cookies()).get(sessionCookieName)?.value
   return token ? getSessionUser(getDb(), token) : null

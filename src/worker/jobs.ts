@@ -1,4 +1,5 @@
 import { eq } from 'drizzle-orm'
+import { purgeExpired } from '@/account/account'
 import type { Writer } from '@/ai/writer'
 import type { Db } from '@/db/client'
 import { businesses, memberships, notices, pageConnections, users } from '@/db/schema'
@@ -111,6 +112,7 @@ export async function runJobs(db: Db, deps: JobDeps, now = new Date()): Promise<
     .from(memberships)
     .innerJoin(users, eq(users.id, memberships.userId))
   const log = deps.log ?? console.error
+  await purgeExpired(db, now)
   for (const { email, ...ctx } of owners) {
     try {
       await forBusiness(db, deps, ctx, email, now)

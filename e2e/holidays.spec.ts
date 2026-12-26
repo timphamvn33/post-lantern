@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { setUp, signIn, watchForProblems } from './helpers'
+import { openSections, setUp, signIn, watchForProblems } from './helpers'
 
 test('an owner ticks the holidays to get posts for', async ({ page }) => {
   const problems = watchForProblems(page)
@@ -12,6 +12,7 @@ test('an owner ticks the holidays to get posts for', async ({ page }) => {
   // Near a ticked holiday, saving also drafts its post.
   await expect(page.getByRole('status')).toContainText(/Holidays saved|holiday post/)
   await page.reload()
+  await openSections(page)
   await expect(page.getByLabel(/Halloween/)).toBeChecked()
   await expect(page.getByLabel(/Christmas/)).not.toBeChecked()
   expect(problems).toEqual([])

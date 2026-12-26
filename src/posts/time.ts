@@ -23,6 +23,17 @@ export const weekdayOf = (date: string) => new Date(`${date}T12:00:00Z`).getUTCD
 
 export const mondayOf = (date: string) => addDays(date, -((weekdayOf(date) + 6) % 7))
 
+/**
+ * When a post chosen for `date` goes out: at the posting time, or straight away if that has passed today.
+ * Null for a day that does not exist or is before today.
+ */
+export function momentOn(date: string, business: { timezone: string; postingTime: string }, today: string, now: Date): Date | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(`${date}T12:00:00Z`))) return null
+  if (addDays(date, 0) !== date || date < today) return null
+  const at = zonedToUtc(date, business.postingTime, business.timezone)
+  return at > now ? at : now
+}
+
 export type Slot = { key: string; at: Date }
 
 export function slotsBetween(

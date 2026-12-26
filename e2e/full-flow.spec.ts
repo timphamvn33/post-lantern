@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import sharp from 'sharp'
-import { openCards, setUp, signIn, watchForProblems } from './helpers'
+import { openCards, openSections, setUp, signIn, watchForProblems } from './helpers'
 
 const SECRET = 'e2e-app-secret'
 const fakePage = async () => JSON.parse(await readFile(join(process.env.E2E_DATA_DIR!, 'fake-meta.json'), 'utf8'))
@@ -22,6 +22,7 @@ test('connect, draft, approve, publish, reply, and delete the account', async ({
   await page.getByLabel('Let the AI write a post about this photo').uncheck()
   await page.getByRole('button', { name: 'Upload' }).click()
   await expect(page.getByRole('status')).toHaveText('Photo added.')
+  await openSections(page)
 
   // Stage 2: connect a Page, then publish, edit and delete one post by hand.
   await page.getByRole('link', { name: 'Facebook Page' }).click()
@@ -38,18 +39,25 @@ test('connect, draft, approve, publish, reply, and delete the account', async ({
   await addNow.getByLabel('Photo or video').selectOption({ index: 1 })
   await expect(addNow.getByLabel('Let the AI write it from my notes')).toBeChecked()
   await addNow.getByLabel('Let the AI write it from my notes').uncheck()
+  // The first post is offered today.
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date())
+  await expect(addNow.getByLabel('Date')).toHaveValue(today)
   await addNow.getByRole('button', { name: 'Add draft' }).click()
   await expect(page.getByRole('status')).toContainText('Draft added')
+  // With today taken, the next one is offered a later day, and the draft can be moved.
+  await openSections(page)
+  expect(await addNow.getByLabel('Date').inputValue() > today).toBe(true)
   await openCards(page)
+  await expect(page.locator('li.card').getByLabel('Date')).toHaveValue(today)
   await page.getByRole('button', { name: 'Publish now' }).click()
   await expect(page.getByRole('status')).toHaveText('Published to your Page.')
   expect((await fakePage()).posts).toMatchObject([{ message: 'A fresh chair is waiting for you.', photo: true }])
 
   // Published posts are folded away, and the list opens with a click.
   await page.goto('/posts')
-  await expect(page.locator('details.fold')).not.toHaveAttribute('open')
-  await expect(page.locator('details.fold li.card')).toBeHidden()
-  await page.locator('details.fold > summary').click()
+  await expect(page.locator('details.published')).not.toHaveAttribute('open')
+  await expect(page.locator('details.published li.card')).toBeHidden()
+  await page.locator('details.published > summary').click()
   await openCards(page)
   // Apps may not post into groups, so the owner is given the words and the post to share by hand.
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
@@ -72,6 +80,7 @@ test('connect, draft, approve, publish, reply, and delete the account', async ({
   expect((await fakePage()).posts).toHaveLength(0)
 
   // Stage 3: an unconfirmed price is flagged for the owner; drafts for the week wait for approval.
+  await openSections(page)
   await addNow.getByLabel('Your words, or notes for the AI').fill('Haircuts only $9!')
   await expect(addNow.getByLabel('Let the AI write it from my notes')).toBeChecked()
   await addNow.getByLabel('Let the AI write it from my notes').uncheck()
@@ -85,6 +94,7 @@ test('connect, draft, approve, publish, reply, and delete the account', async ({
   expect((await fakePage()).posts).toHaveLength(0)
   await page.getByRole('button', { name: 'Remove' }).click()
 
+  await openSections(page)
   await page.getByRole('button', { name: 'Draft the coming week' }).click()
   await expect(page.getByRole('status')).toHaveText('New drafts are ready.')
   // Words changed and approved in one step, without saving first.
@@ -129,6 +139,7 @@ test('connect, draft, approve, publish, reply, and delete the account', async ({
     await expect(page.getByRole('heading', { name: 'Comments and messages' })).toBeVisible()
     await expect(async () => {
       await page.reload()
+      await openSections(page)
       await expect(page.getByLabel('Your reply')).toHaveValue(/follow up/, { timeout: 1000 })
     }).toPass({ timeout: 60_000 })
   } finally {
@@ -164,6 +175,7 @@ test('connect, draft, approve, publish, reply, and delete the account', async ({
   await page.getByRole('button', { name: 'Delete my account' }).click()
   await expect(page.getByRole('status')).toHaveText('Your account and its data are deleted.')
   await page.goto('/posts')
+  await openSections(page)
   await expect(page).toHaveURL(/\/signin$/)
 
   expect(problems).toEqual([])

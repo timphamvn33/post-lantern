@@ -86,7 +86,7 @@ button:disabled { opacity: 0.55; cursor: default; }
 
 /* Cards */
 ul.cards { list-style: none; padding: 0; }
-li.card, fieldset, section > form, main > form:not(nav form, .plain), .panel {
+li.card, fieldset, section > form, .fold > form, main > form:not(nav form, .plain), .panel {
   background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 1rem 1.15rem; margin: 0 0 1rem;
 }
 li.card form { background: none; }
@@ -138,7 +138,7 @@ fieldset { min-width: 0; }
 /* A draft is shown whole: the box grows with its words. */
 li.card textarea { field-sizing: content; min-height: 7rem; }
 .days { display: flex; flex-wrap: wrap; column-gap: 1.25rem; border: 0; padding: 0; margin: 0; }
-section > form > .days { background: none; border: 0; padding: 0; margin: 0; }
+section > form > .days, .fold > form > .days { background: none; border: 0; padding: 0; margin: 0; }
 .days label { margin: 0.4rem 0; }
 .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr)); gap: 0 1rem; margin-bottom: 0.75rem; }
 input[type='file'] { max-width: 100%; }
@@ -163,7 +163,7 @@ input[type='file'] { max-width: 100%; }
   .stats div { padding: 0.55rem; }
   .stats strong { font-size: 1.6rem; }
   ul.grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  li.card, fieldset, section > form, main > form:not(nav form, .plain), .panel { padding: 0.85rem; }
+  li.card, fieldset, section > form, .fold > form, main > form:not(nav form, .plain), .panel { padding: 0.85rem; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -183,6 +183,9 @@ input[type='file'] { max-width: 100%; }
 }
 
 /* A folded post: its date, a small picture and two lines of its words, ending in an ellipsis. */
+.row.add { align-items: end; }
+.fold > summary h2 { margin-block: 0.75rem; }
+section:has(> .fold) { margin-block: 1rem; }
 a.share { display: inline-block; font-weight: 700; padding: 0.4rem 0; }
 .fold > summary { cursor: pointer; }
 .fold > summary h2 { display: inline-block; vertical-align: middle; }

@@ -16,6 +16,9 @@ import {
 } from './actions'
 import { AiSubmit } from './ai-submit'
 import { ShareButton } from './share-button'
+import { Section } from './section'
+import { todayIn } from '@/facts/money'
+import { nextFreeDate } from '@/posts/draft'
 
 const MESSAGES: Record<string, string> = {
   created: 'Draft added. Approve it when you are happy.',
@@ -35,6 +38,8 @@ const MESSAGES: Record<string, string> = {
   heic: 'iPhone HEIC photos are not supported yet. On your iPhone choose Settings, Camera, Formats, Most Compatible, or send a JPEG.',
   rate_limited: 'Too many uploads. Try again in an hour.',
   too_late: 'Its time has passed.',
+  date: 'Choose today or a later day.',
+  bad_date: 'Choose today or a later day.',
   saved: 'Saved. It needs approval again.',
   cancelled: 'Removed.',
   published: 'Published to your Page.',
@@ -104,6 +109,10 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
     timeZone: profile!.timezone, weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit',
   })
 
+  const today = todayIn(profile!.timezone, new Date())
+  const nextDay = await nextFreeDate(db, ctx)
+  // A section the last action spoke about is opened, so the result is in view.
+  const about = (...names: string[]) => names.some((name) => status === name || status?.startsWith(`${name}_`))
   const dayOf = (date: string) =>
     new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(`${date}T12:00:00Z`))
 
@@ -160,6 +169,15 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
         <form action={save}>
           {id(post)}
           <input type="hidden" name="version" value={postVersion(post)} />
+          <label>
+            Date
+            {/* A post whose day has gone by can still be saved as it is. */}
+            <input
+              type="date" name="date" key={post.scheduledAt.toISOString()} required
+              defaultValue={todayIn(profile!.timezone, post.scheduledAt)}
+              min={todayIn(profile!.timezone, post.scheduledAt) < today ? todayIn(profile!.timezone, post.scheduledAt) : today}
+            />
+          </label>
           <label>Text<textarea name="message" defaultValue={post.message} rows={rows(post.message)} maxLength={2000} key={post.message} /></label>
           {post.error && <p role="alert">{post.error}</p>}
           {post.warnings.length > 0 && (
@@ -214,8 +232,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
         </form>
       )}
 
-      <section>
-        <h2>Waiting for you ({waiting.length})</h2>
+      <Section name="waiting" title={`Waiting for you (${waiting.length})`} startOpen>
         <div className="row">
           <form action={draftWeekNow}><AiSubmit className={waiting.length ? 'quiet' : undefined}>Draft the coming week</AiSubmit></form>
           {waiting.some((p) => p.warnings.length === 0) && (
@@ -228,24 +245,21 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
           )}
         </div>
         <ul className="cards">{waiting.map((post) => editor(post))}</ul>
-      </section>
+      </Section>
 
       {problems.length > 0 && (
-        <section>
-          <h2>Needs attention</h2>
+        <Section name="attention" title="Needs attention" startOpen>
           <ul className="cards">{problems.map((post) => editor(post, true))}</ul>
-        </section>
+        </Section>
       )}
 
       {scheduled.length > 0 && (
-        <section>
-          <h2>Approved and scheduled</h2>
+        <Section name="scheduled" title="Approved and scheduled" show={scheduled.some((p) => p.id === openId)}>
           <ul className="cards">{scheduled.map((post) => editor(post))}</ul>
-        </section>
+        </Section>
       )}
 
-      <section>
-        <h2>Posting schedule</h2>
+      <Section name="schedule" title="Posting schedule" show={about('schedule')}>
         {/* The key redraws the fields with what was saved. */}
         <form action={saveSchedule} key={JSON.stringify([profile!.tone, profile!.postingDays, profile!.postingTime, profile!.timezone])}>
           <fieldset className="days">
@@ -273,10 +287,9 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
           </div>
           <button type="submit">Save schedule</button>
         </form>
-      </section>
+      </Section>
 
-      <section>
-        <h2>Holiday posts</h2>
+      <Section name="holidays" title="Holiday posts" show={about('holiday', 'holidays')}>
         <form action={saveHolidays} key={profile!.holidays.join()}>
           <p className="note">
             A week before each holiday you tick, the AI makes a picture and writes a post for you to approve.
@@ -292,10 +305,9 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
           </fieldset>
           <AiSubmit>Save holidays</AiSubmit>
         </form>
-      </section>
+      </Section>
 
-      <section>
-        <h2>Photos and videos</h2>
+      <Section name="photos" title="Photos and videos" show={about('added', 'video_added', 'rights', 'limit', 'video_limit', 'too_large', 'unsupported', 'heic', 'video_length', 'rate_limited')}>
         {unused < profile!.postingDays.length && (
           <p>{unused === 0 ? 'No unused photos or videos are left.' : `Only ${unused} unused photo(s) or video(s) left.`} Add more for next week.</p>
         )}
@@ -323,10 +335,9 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
             </li>
           ))}
         </ul>
-      </section>
+      </Section>
 
-      <section>
-        <h2>Add a post now</h2>
+      <Section name="add" title="Add a post now" show={!openId && about('empty', 'date', 'no_ai', 'ai_failed', 'ai_limit', 'no_consent')}>
         <form action={createNow}>
           <label>Your words, or notes for the AI<textarea name="message" rows={3} maxLength={2000} placeholder="Leave empty and the AI writes about the photo you choose." /></label>
           <label>
@@ -339,13 +350,19 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
             </select>
           </label>
           <label><input type="checkbox" name="useAi" defaultChecked={getWriter() !== null} /> Let the AI write it from my notes</label>
-          <AiSubmit checkbox="useAi">Add draft</AiSubmit>
+          <div className="row add">
+            <label>
+              Date
+              <input type="date" name="date" key={nextDay} defaultValue={nextDay} min={today} required />
+            </label>
+            <AiSubmit checkbox="useAi">Add draft</AiSubmit>
+          </div>
+          <p className="note">It goes out at {profile!.postingTime} on that day, after you approve it.</p>
         </form>
-      </section>
+      </Section>
 
       {expired.length > 0 && (
-        <section>
-          <h2>Expired without being published</h2>
+        <Section name="expired" title="Expired without being published">
           <ul className="cards">
             {expired.slice(0, 5).map((post) => (
               <li key={post.id} className="card">
@@ -354,15 +371,12 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
               </li>
             ))}
           </ul>
-        </section>
+        </Section>
       )}
 
       {published.length > 0 && (
-        <section>
-          {/* Folded to save space. It stays open while the owner is changing one of these posts. */}
-          <details className="fold" open={published.some((post) => post.id === openId) || undefined}>
-            <summary><h2>Published ({published.length})</h2></summary>
-            <ul className="cards">
+        <Section name="published" title={`Published (${published.length})`} className="published" show={published.some((post) => post.id === openId)}>
+          <ul className="cards">
               {published.map((post) => card(post, (
                 <>
                   <form action={changeOnPage}>
@@ -375,8 +389,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
                 </>
               ), post.publishedAt ?? post.scheduledAt))}
             </ul>
-          </details>
-        </section>
+        </Section>
       )}
     </main>
   )

@@ -5,10 +5,12 @@ import { audit } from '@/db/audit'
 import type { Db } from '@/db/client'
 import { businesses, facts, photos, posts, type Warning } from '@/db/schema'
 import { withTenant, type TenantContext } from '@/db/tenant'
+import { todayIn } from '@/facts/money'
 import { checkPost } from './check'
+import { momentOn } from './time'
 
 export type Post = typeof posts.$inferSelect
-export type ApproveResult = 'approved' | 'needs_decision' | 'held' | 'too_late' | 'changed' | 'not_found'
+export type ApproveResult = 'approved' | 'needs_decision' | 'held' | 'too_late' | 'changed' | 'not_found' | 'bad_date'
 
 export const LATE_LIMIT_MS = 24 * 3_600_000
 /** States in which the post has not reached Facebook and may still be changed. */
@@ -130,7 +132,7 @@ export async function approvePost(
   db: Db,
   ctx: TenantContext,
   id: string,
-  options: { acknowledged?: boolean; version?: string; message?: string },
+  options: { acknowledged?: boolean; version?: string; message?: string; date?: string },
   now = new Date(),
 ): Promise<ApproveResult> {
   let post = await getPost(db, ctx, id)
@@ -138,9 +140,12 @@ export async function approvePost(
   if (options.version !== undefined && options.version !== postVersion(post)) return 'changed'
   let acknowledged = options.acknowledged
   // The words on screen are the ones being approved, so changes not yet saved are saved first.
-  if (options.message !== undefined && options.message !== post.message) {
+  const message = options.message ?? post.message
+  const moved = options.date ? await movedTo(db, ctx, post, options.date, now) : undefined
+  if (moved === null) return 'bad_date'
+  if (message !== post.message || moved) {
     const seen = new Set(post.warnings.map((w) => w.text))
-    if (!(await editPost(db, ctx, id, { message: options.message }, now))) return 'not_found'
+    if (!(await editPost(db, ctx, id, { message, scheduledAt: moved }, now))) return 'not_found'
     post = (await getPost(db, ctx, id))!
     // The tick was for the warnings that were shown, not for ones the new words raise.
     acknowledged &&= post.warnings.every((w) => seen.has(w.text))
@@ -179,6 +184,13 @@ export async function approvePost(
   })
 }
 
+/** For the day shown on screen: undefined if it is the post's own day, null if it cannot be used. */
+export async function movedTo(db: Db, ctx: TenantContext, post: Post, date: string, now = new Date()): Promise<Date | null | undefined> {
+  const [business] = await withTenant(db, ctx, (tx) => tx.select().from(businesses).where(eq(businesses.id, ctx.businessId)))
+  if (date === todayIn(business.timezone, post.scheduledAt)) return undefined
+  return momentOn(date, business, todayIn(business.timezone, now), now)
+}
+
 /** Approves the drafts that need no decision. Returns how many. */
 export async function approveAll(
   db: Db,
@@ -200,7 +212,7 @@ export async function editPost(
   db: Db,
   ctx: TenantContext,
   id: string,
-  change: { message: string; photoId?: string | null; extraWarnings?: Warning[] },
+  change: { message: string; photoId?: string | null; extraWarnings?: Warning[]; scheduledAt?: Date },
   now = new Date(),
 ): Promise<boolean> {
   const post = await getPost(db, ctx, id)
@@ -209,10 +221,13 @@ export async function editPost(
   // The photo warning belongs to the photo, so it goes when the photo does.
   const fresh = change.extraWarnings ?? []
   const photoFlag = fresh.some((w) => w.code === 'photo') || (post.photoFlag && photoId === post.photoId)
-  const at = post.scheduledAt > now ? post.scheduledAt : now
+  const chosen = change.scheduledAt ?? post.scheduledAt
+  const at = chosen > now ? chosen : now
   const warnings = [
     ...(await checkText(db, ctx, change.message, at)),
     ...fresh,
+    // What the AI could not support is still in words that have not changed.
+    ...(change.message === post.message && !fresh.length ? post.warnings.filter((w) => w.code === 'claim') : []),
     // A rewrite brings its own photo warning; an owner's edit keeps the earlier one.
     ...(photoFlag && !fresh.some((w) => w.code === 'photo') ? post.warnings.filter((w) => w.code === 'photo') : []),
   ]
@@ -222,6 +237,7 @@ export async function editPost(
       .set({
         // Its time has passed, so it gets a day's grace instead of expiring at once.
         ...(post.scheduledAt <= now && { source: 'now', scheduledAt: now }),
+        ...(change.scheduledAt && { scheduledAt: change.scheduledAt }),
         message: change.message,
         photoId,
         photoFlag,

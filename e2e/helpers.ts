@@ -39,6 +39,7 @@ export async function setUp(page: Page, name: string) {
   await page.getByLabel(/My business is not in/).check()
   await page.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByRole('heading', { name: 'Posts', exact: true })).toBeVisible()
+  await openSections(page)
 }
 
 export function watchForProblems(page: Page): string[] {
@@ -48,6 +49,18 @@ export function watchForProblems(page: Page): string[] {
   })
   page.on('pageerror', (e) => problems.push(e.message.slice(0, 900)))
   return problems
+}
+
+/** Parts of the Posts page fold away: open them all, as an owner does by clicking their titles. */
+export async function openSections(page: Page) {
+  // Once the page is ready it may reopen what was open before, so wait for that first.
+  await page.waitForLoadState('networkidle')
+  for (const section of await page.locator('details.fold').all()) {
+    await expect(async () => {
+      if ((await section.getAttribute('open')) === null) await section.locator(':scope > summary').click({ timeout: 2000 })
+      await expect(section).toHaveAttribute('open', '', { timeout: 2000 })
+    }).toPass()
+  }
 }
 
 /** Posts are listed folded up: open every card, as an owner does by clicking it. */

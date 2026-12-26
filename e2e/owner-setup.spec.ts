@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import sharp from 'sharp'
 import { video } from '../test/helpers/video'
-import { setUp, signIn, watchForProblems } from './helpers'
+import { openSections, setUp, signIn, watchForProblems } from './helpers'
 
 test('an owner sets up a business, and another cannot see its photo', async ({ page, browser }) => {
   const problems = watchForProblems(page)
@@ -28,6 +28,7 @@ test('an owner sets up a business, and another cannot see its photo', async ({ p
   await schedule.getByRole('button', { name: 'Save schedule' }).click()
   await expect(page.getByRole('status')).toHaveText('Schedule saved.')
   await page.reload()
+  await openSections(page)
   await expect(schedule.getByLabel('Tone')).toHaveValue('playful')
   await expect(schedule.getByLabel('Tuesday')).toBeChecked()
   await expect(schedule.getByLabel('Posting time')).toHaveValue('14:30')
@@ -43,6 +44,7 @@ test('an owner sets up a business, and another cannot see its photo', async ({ p
   await page.getByLabel('Let the AI write a post about this photo').uncheck()
   await page.getByRole('button', { name: 'Upload' }).click()
   await expect(page.getByRole('status')).toHaveText('Photo added.')
+  await openSections(page)
   const image = page.getByRole('img', { name: 'Uploaded photo' })
   await expect(image).toBeVisible()
   await expect.poll(() => image.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(300)
@@ -53,6 +55,7 @@ test('an owner sets up a business, and another cannot see its photo', async ({ p
   await page.getByLabel(/I have the right/).check()
   await page.getByRole('button', { name: 'Upload' }).click()
   await expect(page.getByRole('status')).toHaveText('Video added.')
+  await openSections(page)
   const clip = (await page.getByLabel('Uploaded video').getAttribute('src'))!
   const part = await page.request.get(clip, { headers: { range: 'bytes=4-7' } })
   expect([part.status(), part.headers()['content-type'], (await part.body()).toString()]).toEqual([206, 'video/mp4', 'ftyp'])
@@ -74,6 +77,7 @@ test('an owner sets up a business, and another cannot see its photo', async ({ p
   await page.getByRole('button', { name: 'Sign out' }).click()
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
   await page.goto('/posts')
+  await openSections(page)
   await expect(page).toHaveURL(/\/signin$/)
 
   expect(problems).toEqual([])

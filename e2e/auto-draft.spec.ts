@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import sharp from 'sharp'
-import { openCards, setUp, signIn, watchForProblems } from './helpers'
+import { openCards, openSections, setUp, signIn, watchForProblems } from './helpers'
 
 test('uploading a photo gets a draft written for it, which waits for approval', async ({ page }) => {
   const problems = watchForProblems(page)
@@ -22,9 +22,11 @@ test('uploading a photo gets a draft written for it, which waits for approval', 
   await expect(page.getByRole('button', { name: 'Upload' })).toBeDisabled()
   await page.unroute('**/api/photos')
   await page.reload()
+  await openSections(page)
   await choose()
 
   await expect(page.getByRole('status')).toHaveText('Photo added and a draft written. Read it under Waiting for you.')
+  await openSections(page)
   await expect(page.locator('li.card textarea')).toHaveValue(/\[Sample draft\]/)
   await expect(page.locator('li.card summary .excerpt')).toContainText('[Sample draft]')
   await expect(page.getByRole('button', { name: 'Approve', exact: true })).toBeHidden()

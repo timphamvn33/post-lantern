@@ -97,7 +97,7 @@ stateDiagram-v2
 Rules that must stay true:
 
 - Only `APPROVED` posts are published.
-- Changing the words, photo or video removes the approval.
+- Changing the words, date, photo or video removes the approval.
 - A post is never sent twice. `slotKey` stops a day or holiday being drafted twice, and an unanswered send
   is looked up on the Page instead of being sent again.
 - The claims in every AI draft are checked, and unsupported ones are shown to the owner as warnings.

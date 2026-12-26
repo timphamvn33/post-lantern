@@ -14,7 +14,7 @@ import { localStorage } from '@/photos/storage'
 import { getProfile, updateSchedule } from '@/business/profile'
 import { draftSlots, rewritePost, writeNow } from '@/posts/draft'
 import { draftHolidays, newPicture, setHolidays } from '@/posts/holidays'
-import { approveAll, approvePost, cancelPost, editPost, startPosting, stopPosting } from '@/posts/posts'
+import { approveAll, approvePost, cancelPost, editPost, getPost, movedTo, startPosting, stopPosting } from '@/posts/posts'
 import { editPublished, publishNow, removePublished } from '@/posts/publish'
 import { slotsBetween } from '@/posts/time'
 import { requireBusiness } from '@/web/current-user'
@@ -28,6 +28,7 @@ const decision = (form: FormData) => ({
   acknowledged: form.get('acknowledged') === 'on',
   version: field(form, 'version'),
   message: form.has('message') ? message(form) : undefined,
+  date: field(form, 'date') || undefined,
 })
 const planMissing = async (ctx: TenantContext) => billing() !== null && !(await planAllows(getDb(), ctx))
 /** `open` names the post acted on, so that its card stays unfolded to show what happened. */
@@ -81,7 +82,7 @@ export async function createNow(form: FormData) {
     getDb(),
     { writer: getWriter(), storage: storage() },
     ctx,
-    { text: message(form), useAi: form.get('useAi') === 'on', photoId: field(form, 'photoId') || null },
+    { text: message(form), useAi: form.get('useAi') === 'on', photoId: field(form, 'photoId') || null, date: field(form, 'date') },
   )
   done(result.ok ? 'created' : result.reason)
 }
@@ -115,8 +116,13 @@ export async function approveClean(form: FormData) {
 
 export async function save(form: FormData) {
   const ctx = await requireBusiness()
-  const ok = await editPost(getDb(), ctx, field(form, 'id'), { message: message(form) })
-  done(ok ? 'saved' : 'not_found', field(form, 'id'))
+  const id = field(form, 'id')
+  const post = await getPost(getDb(), ctx, id)
+  if (!post) done('not_found')
+  const moved = field(form, 'date') ? await movedTo(getDb(), ctx, post!, field(form, 'date')) : undefined
+  if (moved === null) done('bad_date', id)
+  const ok = await editPost(getDb(), ctx, id, { message: message(form), scheduledAt: moved ?? undefined })
+  done(ok ? 'saved' : 'not_found', id)
 }
 
 export async function rewrite(form: FormData) {

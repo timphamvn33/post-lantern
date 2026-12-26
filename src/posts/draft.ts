@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, inArray, notInArray } from 'drizzle-orm'
+import { and, asc, count, desc, eq, gt, inArray, notInArray } from 'drizzle-orm'
 import { WriterError, type Writer, type WriterBusiness, type WriterFact } from '@/ai/writer'
 import { allow } from '@/auth/rate-limit'
 import { hasConsent } from '@/business/consent'
@@ -8,7 +8,7 @@ import { withTenant, type TenantContext } from '@/db/tenant'
 import { dollars, isActive, todayIn } from '@/facts/money'
 import type { PhotoStorage } from '@/photos/storage'
 import { createPost, editPost, getPost, OPEN_STATES, type Post } from './posts'
-import { mondayOf, type Slot } from './time'
+import { addDays, momentOn, mondayOf, type Slot } from './time'
 
 export { slotsBetween, zonedToUtc } from './time'
 
@@ -142,18 +142,45 @@ export async function draftSlots(
   return result
 }
 
-export type WriteNowResult = { ok: true; post: Post } | { ok: false; reason: 'empty' | 'no_ai' | 'no_consent' | 'ai_limit' | 'ai_failed' }
+/** The first day from today with no post on it. */
+export async function nextFreeDate(db: Db, ctx: TenantContext, now = new Date()): Promise<string> {
+  return withTenant(db, ctx, async (tx) => {
+    const [business] = await tx.select().from(businesses).where(eq(businesses.id, ctx.businessId))
+    const rows = await tx
+      .select({ at: posts.scheduledAt })
+      .from(posts)
+      .where(and(
+        eq(posts.businessId, ctx.businessId),
+        inArray(posts.status, [...OPEN_STATES, 'PUBLISHING', 'PUBLISHED', 'UNKNOWN']),
+        // Two days back is enough to include all of today in any time zone.
+        gt(posts.scheduledAt, new Date(now.getTime() - 2 * 86_400_000)),
+      ))
+    const taken = new Set(rows.map((r) => todayIn(business.timezone, r.at)))
+    let date = todayIn(business.timezone, now)
+    while (taken.has(date)) date = addDays(date, 1)
+    return date
+  })
+}
+
+export type WriteNowResult = { ok: true; post: Post } | { ok: false; reason: 'empty' | 'date' | 'no_ai' | 'no_consent' | 'ai_limit' | 'ai_failed' }
 
 /** A post the owner asks for outside the weekly batch. It still needs approval. */
 export async function writeNow(
   db: Db,
   deps: { writer: Writer | null; storage: PhotoStorage },
   ctx: TenantContext,
-  input: { text: string; useAi: boolean; photoId?: string | null; at?: Date },
+  input: { text: string; useAi: boolean; photoId?: string | null; at?: Date; date?: string },
   now = new Date(),
 ): Promise<WriteNowResult> {
   const text = input.text.trim()
-  const at = input.at ?? now
+  let at = input.at
+  if (!at) {
+    const [business] = await withTenant(db, ctx, (tx) => tx.select().from(businesses).where(eq(businesses.id, ctx.businessId)))
+    const date = input.date || (await nextFreeDate(db, ctx, now))
+    const chosen = momentOn(date, business, todayIn(business.timezone, now), now)
+    if (!chosen) return { ok: false, reason: 'date' }
+    at = chosen
+  }
   if (!input.useAi) {
     if (!text) return { ok: false, reason: 'empty' }
     return { ok: true, post: await createPost(db, ctx, { source: 'now', message: text, scheduledAt: at, photoId: input.photoId }, now) }

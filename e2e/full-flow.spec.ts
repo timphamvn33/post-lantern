@@ -51,6 +51,17 @@ test('connect, draft, approve, publish, reply, and delete the account', async ({
   await expect(page.locator('details.fold li.card')).toBeHidden()
   await page.locator('details.fold > summary').click()
   await openCards(page)
+  // Apps may not post into groups, so the owner is given the words and the post to share by hand.
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  const share = page.getByRole('link', { name: 'Share to groups' })
+  await expect(share).toHaveAttribute('href', `https://www.facebook.com/${(await fakePage()).posts[0].id}`)
+  // Facebook itself is not visited by tests.
+  await page.context().route('https://www.facebook.com/**', (route) => route.fulfill({ body: 'facebook' }))
+  const opened = page.context().waitForEvent('page')
+  await share.click()
+  await (await opened).close()
+  await expect(page.getByText('Text copied.')).toBeVisible()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('A fresh chair is waiting for you.')
   await page.getByLabel('Text on your Page').fill('Two chairs are waiting for you.')
   await page.getByRole('button', { name: 'Update on Facebook' }).click()
   await expect(page.getByRole('status')).toHaveText('Updated on your Page.')

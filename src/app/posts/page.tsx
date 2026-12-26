@@ -15,6 +15,7 @@ import {
   anotherPicture, saveHolidays, approve, removePhoto, saveSchedule, approveClean, cancel, changeOnPage, createNow, deleteOnPage, draftWeekNow, rewrite, save, sendNow, startAgain, stopAll,
 } from './actions'
 import { AiSubmit } from './ai-submit'
+import { ShareButton } from './share-button'
 
 const MESSAGES: Record<string, string> = {
   created: 'Draft added. Approve it when you are happy.',
@@ -369,6 +370,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
                     <label>Text on your Page<textarea name="message" defaultValue={post.message} rows={4} maxLength={2000} key={post.message} /></label>
                     <button type="submit">Update on Facebook</button>
                   </form>
+                  {post.remotePostId && <ShareButton postId={post.remotePostId} message={post.message} />}
                   <form action={deleteOnPage}>{id(post)}<button type="submit" className="quiet">Delete from Facebook</button></form>
                 </>
               ), post.publishedAt ?? post.scheduledAt))}

@@ -83,6 +83,8 @@ async function choosePageQuery(
     userToken: seal(held.userToken, ctx.businessId, key),
     fbUserId: held.fbUserId,
     status: 'active',
+    inboxCheckedAt: null,
+    inboxProblem: '',
     connectedAt: new Date(),
   }
   // The person choosing has just proved they manage this Page, so a dead link elsewhere gives way.

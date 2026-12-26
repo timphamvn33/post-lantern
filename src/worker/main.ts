@@ -2,7 +2,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { getDb } from '@/db/client'
 import { explain } from '@/db/errors'
 import { loadSettings } from '@/settings-file'
-import { runContent, runPublishing } from './jobs'
+import { runContent, runInbox, runPublishing } from './jobs'
 import { jobDeps } from './wiring'
 
 loadSettings()
@@ -15,18 +15,18 @@ async function main() {
   const db = getDb()
   const deps = jobDeps(db)
   console.log('Worker started')
-  // Two loops, so that slow AI calls never delay a post that is due.
-  const loop = async (name: string, run: typeof runPublishing) => {
+  // Separate loops, so that slow AI calls delay neither a post that is due nor a new comment.
+  const loop = async (name: string, run: typeof runPublishing, everyMs = EVERY_MS) => {
     while (!stop.signal.aborted) {
       try {
         await run(db, deps)
       } catch (error) {
         console.error(`${name} pass failed: ${explain(error)}`)
       }
-      await sleep(EVERY_MS, undefined, { signal: stop.signal }).catch(() => {})
+      await sleep(everyMs, undefined, { signal: stop.signal }).catch(() => {})
     }
   }
-  await Promise.all([loop('Publishing', runPublishing), loop('Content', runContent)])
+  await Promise.all([loop('Publishing', runPublishing), loop('Content', runContent), loop('Inbox', runInbox, 15_000)])
   process.exit(0)
 }
 

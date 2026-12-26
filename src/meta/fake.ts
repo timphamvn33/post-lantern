@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { MetaError, type MetaClient, type MetaErrorKind } from './client'
+import { MetaError, type MetaClient, type MetaErrorKind, type RemoteComment, type RemoteMessage } from './client'
 
 type FakePost = { id: string; pageId: string; message: string; createdAt: string; photo: boolean; video?: boolean }
 type State = {
@@ -9,12 +9,19 @@ type State = {
   subscribed: string[]
   replies: { to: string; text: string }[]
   counter: number
+  comments?: (Omit<RemoteComment, 'at'> & { at: string })[]
+  messages?: (Omit<RemoteMessage, 'at'> & { at: string })[]
 }
 
 export type FakeMeta = MetaClient & {
   readonly state: State
   /** Makes the next call of `method` fail. `applied` means the change happened before the failure. */
   failNext(method: keyof MetaClient, kind: MetaErrorKind, applied?: boolean): void
+  /** As if someone wrote on the Page. */
+  addComment(comment: RemoteComment): void
+  addMessage(message: RemoteMessage): void
+  /** Edits are accepted but change nothing, as Facebook sometimes does. */
+  ignoreEdits(): void
 }
 
 const empty = (): State => ({ posts: [], revoked: [], subscribed: [], replies: [], counter: 0 })
@@ -25,6 +32,7 @@ const empty = (): State => ({ posts: [], revoked: [], subscribed: [], replies: [
  */
 export function fakeMeta(file?: string, clock: () => Date = () => new Date()): FakeMeta {
   let memory = empty()
+  let deaf = false
   const failures: { method: string; kind: MetaErrorKind; applied: boolean }[] = []
 
   const read = (): State => {
@@ -66,6 +74,17 @@ export function fakeMeta(file?: string, clock: () => Date = () => new Date()): F
     failNext(method, kind, applied = false) {
       failures.push({ method, kind, applied })
     },
+    addComment(comment) {
+      const state = read()
+      write({ ...state, comments: [...(state.comments ?? []), { ...comment, at: comment.at.toISOString() }] })
+    },
+    addMessage(message) {
+      const state = read()
+      write({ ...state, messages: [...(state.messages ?? []), { ...message, at: message.at.toISOString() }] })
+    },
+    ignoreEdits() {
+      deaf = true
+    },
     // Skips Facebook and returns straight to the app.
     loginUrl: (state, redirectUri) => `${redirectUri}?code=fake-code&state=${encodeURIComponent(state)}`,
     exchangeCode: async () => run('exchangeCode', () => 'user-token'),
@@ -87,7 +106,7 @@ export function fakeMeta(file?: string, clock: () => Date = () => new Date()): F
       run('editPost', (s) => {
         const post = s.posts.find((p) => p.id === postId)
         if (!post) throw new MetaError('rejected', 100)
-        post.message = message
+        if (!deaf) post.message = message
       }),
     deletePost: async (postId) =>
       run('deletePost', (s) => {
@@ -97,6 +116,9 @@ export function fakeMeta(file?: string, clock: () => Date = () => new Date()): F
       run('recentPosts', (s) =>
         s.posts.filter((p) => p.pageId === pageId).map((p) => ({ id: p.id, message: p.message, createdAt: new Date(p.createdAt) })),
       ),
+    currentText: async (postId) => run('currentText', (s) => s.posts.find((p) => p.id === postId)?.message ?? null),
+    listComments: async () => run('listComments', (s) => (s.comments ?? []).map((c) => ({ ...c, at: new Date(c.at) }))),
+    listMessages: async () => run('listMessages', (s) => (s.messages ?? []).map((m) => ({ ...m, at: new Date(m.at) }))),
     revoke: async (userId) => run('revoke', (s) => void s.revoked.push(userId)),
     subscribePage: async (pageId) => run('subscribePage', (s) => void s.subscribed.push(pageId)),
     replyToComment: async (commentId, _token, text) => run('replyToComment', (s) => void s.replies.push({ to: commentId, text })),

@@ -10,9 +10,15 @@ import type { PhotoStorage } from '@/photos/storage'
 import { approvePost, checkText, getPost, LATE_LIMIT_MS, listPosts, type Post } from './posts'
 import type { Warning } from '@/db/schema'
 
-export type PublishDeps = { meta: MetaClient; key: Buffer; storage: PhotoStorage }
+export type PublishDeps = {
+  meta: MetaClient
+  key: Buffer
+  storage: PhotoStorage
+  /** Told Facebook's error code when it refuses a change, so the owner can be shown it. */
+  refused?: (code?: number) => void
+}
 export type PublishResult = 'published' | 'skipped' | 'expired' | 'held' | 'no_connection' | 'retry' | 'failed' | 'unknown'
-export type ChangeResult = 'done' | 'not_found' | 'no_connection' | 'held' | 'failed'
+export type ChangeResult = 'done' | 'not_found' | 'no_connection' | 'held' | 'failed' | 'not_allowed' | 'unchanged'
 
 const MAX_ATTEMPTS = 5
 const STALE_MS = 10 * 60_000
@@ -173,15 +179,19 @@ async function published(db: Db, deps: PublishDeps, ctx: TenantContext, id: stri
   return page ? { postId: post.remotePostId, token: page.token } : ('no_connection' as const)
 }
 
-async function onFacebook(db: Db, ctx: TenantContext, call: () => Promise<void>): Promise<'done' | 'failed' | 'no_connection'> {
+async function onFacebook(db: Db, deps: PublishDeps, ctx: TenantContext, call: () => Promise<void>) {
   try {
     await call()
-    return 'done'
+    return 'done' as const
   } catch (error) {
     if (!(error instanceof MetaError)) throw error
-    if (error.kind !== 'auth') return 'failed'
+    // The kind and code only: nothing of the post or the token.
+    console.warn(error.message)
+    deps.refused?.(error.code)
+    if (error.kind === 'permission') return 'not_allowed' as const
+    if (error.kind !== 'auth') return 'failed' as const
     await markNeedsReconnect(db, ctx)
-    return 'no_connection'
+    return 'no_connection' as const
   }
 }
 
@@ -197,15 +207,24 @@ export async function editPublished(
   if (typeof target === 'string') return target
   const warnings = await checkText(db, ctx, message, now)
   if (warnings.some((w) => w.level === 'block')) return 'held'
-  const result = await onFacebook(db, ctx, () => deps.meta.editPost(target.postId, target.token, message))
-  if (result === 'done') await set(db, ctx, id, { message, warnings }, 'post.edited_on_page')
+  const result = await onFacebook(db, deps, ctx, () => deps.meta.editPost(target.postId, target.token, message))
+  if (result !== 'done') return result
+  // Facebook can accept an edit and change nothing, so the Page is read back.
+  let shown: string | null = null
+  try {
+    shown = await deps.meta.currentText(target.postId, target.token)
+  } catch (error) {
+    if (!(error instanceof MetaError)) throw error
+  }
+  if (shown !== null && !sameText(shown, message)) return 'unchanged'
+  await set(db, ctx, id, { message, warnings }, 'post.edited_on_page')
   return result
 }
 
 export async function removePublished(db: Db, deps: PublishDeps, ctx: TenantContext, id: string): Promise<ChangeResult> {
   const target = await published(db, deps, ctx, id)
   if (typeof target === 'string') return target
-  const result = await onFacebook(db, ctx, () => deps.meta.deletePost(target.postId, target.token))
+  const result = await onFacebook(db, deps, ctx, () => deps.meta.deletePost(target.postId, target.token))
   if (result === 'done') await set(db, ctx, id, { status: 'CANCELLED' }, 'post.deleted_on_page')
   return result
 }

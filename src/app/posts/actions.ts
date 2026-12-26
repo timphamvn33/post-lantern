@@ -14,7 +14,7 @@ import { getProfile, updateSchedule } from '@/business/profile'
 import { rewritePost } from '@/posts/draft'
 import { draftHolidays, newPicture, setHolidays } from '@/posts/holidays'
 import { approveAll, approvePost, cancelPost, editPost, getPost, movedTo, startPosting, stopPosting } from '@/posts/posts'
-import { editPublished, publishNow, removePublished } from '@/posts/publish'
+import { editPublished, publishNow, removePublished, type ChangeResult, type PublishDeps } from '@/posts/publish'
 import { approvePlanned, movePlanned, sendPlan, setAutoApprove } from '@/posts/plan'
 import { requireBusiness } from '@/web/current-user'
 import { publishDeps } from '@/web/deps'
@@ -31,8 +31,8 @@ const decision = (form: FormData) => ({
 })
 const planMissing = async (ctx: TenantContext) => billing() !== null && !(await planAllows(getDb(), ctx))
 /** `open` names the post acted on, so that its card stays unfolded to show what happened. */
-const done = (status: string, open?: string): never =>
-  redirect(`/posts?status=${status}${open ? `&open=${encodeURIComponent(open)}` : ''}`)
+const done = (status: string, open?: string, code?: number): never =>
+  redirect(`/posts?status=${status}${open ? `&open=${encodeURIComponent(open)}` : ''}${code === undefined ? '' : `&code=${code}`}`)
 
 export async function removePhoto(form: FormData) {
   const ctx = await requireBusiness()
@@ -173,20 +173,23 @@ export async function sendNow(form: FormData) {
   done(await publishNow(getDb(), deps!, ctx, field(form, 'id'), decision(form)), field(form, 'id'))
 }
 
-export async function changeOnPage(form: FormData) {
+/** Changes something already on the Page, noting Facebook's reason when it says no. */
+async function onPage(form: FormData, ok: string, change: (deps: PublishDeps, ctx: TenantContext, id: string) => Promise<ChangeResult>) {
   const ctx = await requireBusiness()
+  const id = field(form, 'id')
   const deps = publishDeps()
-  if (!deps) done('no_connection', field(form, 'id'))
-  const result = await editPublished(getDb(), deps!, ctx, field(form, 'id'), message(form))
-  done(result === 'done' ? 'updated_on_page' : result, field(form, 'id'))
+  if (!deps) done('no_connection', id)
+  let code: number | undefined
+  const result = await change({ ...deps!, refused: (c) => (code = c) }, ctx, id)
+  done(result === 'done' ? ok : result === 'failed' ? 'change_refused' : result, id, code)
+}
+
+export async function changeOnPage(form: FormData) {
+  await onPage(form, 'updated_on_page', (deps, ctx, id) => editPublished(getDb(), deps, ctx, id, message(form)))
 }
 
 export async function deleteOnPage(form: FormData) {
-  const ctx = await requireBusiness()
-  const deps = publishDeps()
-  if (!deps) done('no_connection')
-  const result = await removePublished(getDb(), deps!, ctx, field(form, 'id'))
-  done(result === 'done' ? 'deleted_on_page' : result)
+  await onPage(form, 'deleted_on_page', (deps, ctx, id) => removePublished(getDb(), deps, ctx, id))
 }
 
 export async function stopAll() {

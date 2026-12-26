@@ -18,6 +18,27 @@ The project folder, database and settings folder still use the old name, `fb-aut
 - [When something goes wrong](#when-something-goes-wrong)
 - [What is not proven yet](#what-is-not-proven-yet)
 
+## Comments and messages
+
+The **Comments/Messages** page lists what people write to your Page. The AI drafts an answer to each one, and nothing is sent
+until you press **Approve and send** (unless you turn automatic replies on). The bell shows how many are waiting.
+
+To turn it on:
+
+1. In your app at developers.facebook.com, add `pages_read_user_content`, `pages_manage_engagement`, `pages_messaging` and
+   `pages_manage_metadata`. If you use a Facebook Login for Business configuration, add them to the configuration too.
+2. Set `META_INBOX=1` in your settings file.
+3. Stop `pnpm dev`, run `pnpm db:migrate`, and start it again.
+4. On the **Facebook Page** tab click **Connect again**.
+
+How new ones arrive:
+
+- The worker reads the Page about once a minute, so this works on your own computer. **Check now** reads it at once.
+- Once the app has a public `https` address, Facebook can also push them to `/api/meta/webhook`
+  (set `META_WEBHOOK_VERIFY_TOKEN` and subscribe the Page fields `feed` and `messages`).
+- While your Facebook app is in development mode, only people with a role on the app are delivered. Real customers need App Review.
+- Facebook allows replies to a message for 24 hours. Older ones are answered in your Page inbox.
+
 ## Tech stack
 
 | Area | What is used |
@@ -118,7 +139,7 @@ Rules that must stay true:
 | `src/posts/check.ts` | Checks on prices, offers and dates in a draft |
 | `src/ai/gemini.ts` | Prompts, model lists, error messages |
 | `src/meta/` | Facebook login, Page connection, Graph calls, webhook signatures |
-| `src/inbox/` | Comment and message replies |
+| `src/inbox/` | Reading comments and messages, drafting and sending replies, the notification bell |
 | `src/auth/`, `src/web/` | Sign-in links, sessions, rate limits, origin checks |
 | `src/account/` | AI consent, account and data deletion |
 | `src/db/` | Schema, tenant access, safe error messages, audit log |

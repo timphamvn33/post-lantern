@@ -244,6 +244,27 @@ describe('pause, expiry and published posts', () => {
     expect(await status(post.id)).toBe('EXPIRED')
   })
 
+  test('says when Facebook accepts an edit but the Page keeps the old words', async () => {
+    const post = await approved()
+    await publish(post.id)
+    meta.ignoreEdits()
+    expect(await editPublished(db, deps, a, post.id, 'Updated words.', now)).toBe('unchanged')
+    expect((await getPost(db, a, post.id))!.message).not.toBe('Updated words.')
+  })
+
+  test('reports Facebook\'s reason when it refuses, and keeps the post', async () => {
+    const post = await approved()
+    await publish(post.id)
+    const codes: (number | undefined)[] = []
+    const noting = { ...deps, refused: (code?: number) => codes.push(code) }
+    meta.failNext('deletePost', 'permission')
+    expect(await removePublished(db, noting, a, post.id)).toBe('not_allowed')
+    meta.failNext('editPost', 'rejected')
+    expect(await editPublished(db, noting, a, post.id, 'Other words.', now)).toBe('failed')
+    expect(codes).toHaveLength(2)
+    expect(await status(post.id)).toBe('PUBLISHED')
+  })
+
   test('edit and delete a published post on the Page', async () => {
     const post = await approved()
     await publish(post.id)

@@ -7,13 +7,13 @@ export default function PrivacyPage() {
   return (
     <main>
       <h1>Privacy policy</h1>
-      <p>Last updated December 25, 2026.</p>
+      <p>Last updated December 26, 2026.</p>
       <h2>What we collect</h2>
       <ul>
         <li>Your email address, used to sign you in and to send you reminders.</li>
         <li>Business details, prices, offers, events, photos and videos that you give us. Location data is removed from photos and videos.</li>
         <li>When you connect a Facebook Page: the Page name and ID, your app-specific Facebook user ID, and access tokens. Tokens are stored encrypted. Facebook also lets us see your business portfolio; we use that only to find your Pages.</li>
-        <li>If you turn on the inbox: comments and messages sent to your Page, and the sender ID Facebook gives us.</li>
+        <li>If you turn on the inbox: comments and messages sent to your Page, and the name and ID Facebook gives us for who wrote them.</li>
         <li>If you subscribe: your subscription status. Card details go to Stripe and never reach us.</li>
       </ul>
       <h2>What we use it for</h2>

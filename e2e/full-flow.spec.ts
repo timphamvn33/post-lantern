@@ -48,7 +48,7 @@ test('connect, draft, approve, publish, reply, and delete the account', async ({
   await page.getByRole('button', { name: 'Use this Page' }).click()
   await expect(page.getByRole('status')).toHaveText('Your Page is connected.')
 
-  await page.getByRole('link', { name: 'Posts' }).click()
+  await page.getByRole('link', { name: 'Posts planned' }).click()
   // Fill the box for tomorrow at 9am, and send the plan.
   await fillBox(page, 'A fresh chair is waiting for you.')
   await expect(page.getByRole('button', { name: /9am, Planned/ })).toBeVisible()
@@ -185,7 +185,7 @@ test('connect, draft, approve, publish, reply, and delete the account', async ({
     stdio: 'inherit',
   })
   try {
-    await page.getByRole('link', { name: 'Inbox' }).click()
+    await page.getByRole('link', { name: 'Comments/Messages' }).click()
     await expect(page.getByRole('heading', { name: 'Comments and messages' })).toBeVisible()
     await expect(async () => {
       await page.reload()
@@ -196,7 +196,7 @@ test('connect, draft, approve, publish, reply, and delete the account', async ({
     worker.kill()
   }
   await page.getByLabel('Your reply').fill('Yes, walk-ins are welcome.')
-  await page.getByRole('button', { name: 'Send reply' }).click()
+  await page.getByRole('button', { name: 'Approve and send' }).click()
   await expect(page.getByRole('status')).toHaveText('Reply sent.')
   expect((await fakePage()).replies).toEqual([{ to: 'visitor', text: 'Yes, walk-ins are welcome.' }])
 

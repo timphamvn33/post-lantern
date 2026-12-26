@@ -12,6 +12,9 @@ export class MetaError extends Error {
 
 export type ManagedPage = { id: string; name: string; accessToken: string; tasks: string[] }
 export type RemotePost = { id: string; message: string; createdAt: Date }
+export type RemoteComment = { id: string; postId: string; text: string; senderId: string; senderName: string; at: Date; parentId?: string }
+/** `thread` is the conversation the message belongs to. */
+export type RemoteMessage = { id: string; thread: string; text: string; senderId: string; senderName: string; at: Date }
 
 // business_management: without it Facebook can leave out Pages that belong to a business portfolio.
 export const PUBLISH_SCOPES = ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts', 'business_management']
@@ -29,6 +32,12 @@ export interface MetaClient {
   editPost(postId: string, pageToken: string, message: string): Promise<void>
   deletePost(postId: string, pageToken: string): Promise<void>
   recentPosts(pageId: string, pageToken: string): Promise<RemotePost[]>
+  /** The words a published post has now, or null when they cannot be read. */
+  currentText(postId: string, pageToken: string): Promise<string | null>
+  /** Recent comments on the Page's posts, the Page's own included. */
+  listComments(pageId: string, pageToken: string): Promise<RemoteComment[]>
+  /** Recent Messenger messages, the Page's own included. */
+  listMessages(pageId: string, pageToken: string): Promise<RemoteMessage[]>
   revoke(userId: string, userToken: string, permissions: string[]): Promise<void>
   subscribePage(pageId: string, pageToken: string): Promise<void>
   replyToComment(commentId: string, pageToken: string, message: string): Promise<void>

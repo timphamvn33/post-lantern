@@ -89,3 +89,48 @@ describe('messages signed by Meta', () => {
     expect(verifyWebhookSignature('{"a":1}', 'sha256=00', 'secret')).toBe(false)
   })
 })
+
+describe('editing, deleting and reading the Page', () => {
+  const script = (answers: [number, unknown][], calls: Call[]) =>
+    graphClient({
+      appId: 'app',
+      appSecret: 'secret',
+      fetch: async (input, init) => {
+        calls.push({ url: new URL(String(input)), method: init?.method ?? 'GET', body: init?.body as URLSearchParams })
+        const [status, json] = answers.shift()!
+        return new Response(JSON.stringify(json), { status })
+      },
+    })
+  const no: [number, unknown] = [400, { error: { code: 100 } }]
+
+  test('a photo post that cannot be deleted as a post is deleted by its photo', async () => {
+    const calls: Call[] = []
+    const answers: [number, unknown][] = [no, [200, { attachments: { data: [{ type: 'photo', target: { id: 'ph1' } }] } }], [200, { success: true }]]
+    await script(answers, calls).deletePost('p_1', 'page-token')
+    expect(calls.map((c) => [c.method, c.url.pathname])).toEqual([['DELETE', '/v27.0/p_1'], ['GET', '/v27.0/p_1'], ['DELETE', '/v27.0/ph1']])
+  })
+
+  test('keeps the first refusal when there is no photo behind the post', async () => {
+    const calls: Call[] = []
+    await expect(script([no, [200, {}]], calls).deletePost('p_1', 'page-token')).rejects.toMatchObject({ kind: 'rejected', code: 100 })
+    expect(calls).toHaveLength(2)
+  })
+
+  test('success: false is a refusal', async () => {
+    await expect(script([[200, { success: false }]], []).editPost('p_1', 'page-token', 'x')).rejects.toMatchObject({ kind: 'rejected' })
+  })
+
+  test('reads comments with their post and writer', async () => {
+    const data = [{ id: 'p_1', comments: { data: [{ id: 'c1', message: 'Hi', from: { id: 'u', name: 'Sam' }, created_time: '2026-12-24T10:00:00+0000', parent: { id: 'c0' } }] } }, { id: 'p_2' }]
+    expect(await script([[200, { data }]], []).listComments('p', 'page-token')).toEqual([
+      { id: 'c1', postId: 'p_1', text: 'Hi', senderId: 'u', senderName: 'Sam', at: new Date('2026-12-24T10:00:00Z'), parentId: 'c0' },
+    ])
+  })
+
+  test('reads the messages of each conversation', async () => {
+    const data = [{ id: 't1', messages: { data: [{ id: 'm1', message: 'Yo', from: { id: 'u', name: 'Alex' }, created_time: '2026-12-24T10:00:00+0000' }] } }]
+    expect(await script([[200, { data }]], []).listMessages('p', 'page-token')).toEqual([
+      { id: 'm1', thread: 't1', text: 'Yo', senderId: 'u', senderName: 'Alex', at: new Date('2026-12-24T10:00:00Z') },
+    ])
+  })
+})

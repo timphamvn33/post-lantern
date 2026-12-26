@@ -8,7 +8,7 @@ import type { Db } from '@/db/client'
 import { businesses, memberships, notices, pageConnections, users } from '@/db/schema'
 import { withTenant, type TenantContext } from '@/db/tenant'
 import { todayIn } from '@/facts/money'
-import { processInbox, purgeInbox } from '@/inbox/inbox'
+import { processInbox, purgeInbox, syncInbox } from '@/inbox/inbox'
 import type { Mailer } from '@/mail/mailer'
 import type { MetaClient } from '@/meta/client'
 import type { PhotoStorage } from '@/photos/storage'
@@ -135,9 +135,6 @@ async function content(db: Db, deps: JobDeps, owner: Owner, clock: () => Date): 
     for (const id of await claimStale(db, ctx, clock())) await writePlanned(db, { writer: deps.writer, storage: deps.storage }, ctx, id, clock())
   }
   if (!(await connectionOf(db, ctx)) || !(await planIncludes(deps, ctx))) return
-  if (deps.inbox && deps.meta && deps.key) {
-    await processInbox(db, { meta: deps.meta, key: deps.key, writer: deps.writer }, ctx, clock())
-  }
   await holidays(db, deps, owner, clock())
   await remind(db, deps, owner, clock())
 }
@@ -159,6 +156,25 @@ async function forEachBusiness(db: Db, deps: JobDeps, work: (owner: Owner) => Pr
   }
 }
 
+/** Facebook limits how often a Page may be read, so it is read about once a minute, and left alone when busy. */
+const CHECK_EVERY_MS = 55_000
+const BUSY_WAIT_MS = 15 * 60_000
+
+async function inbox(db: Db, deps: JobDeps, { ctx }: Owner, clock: () => Date): Promise<void> {
+  if (!deps.inbox || !deps.meta || !deps.key) return
+  const [connection] = await db
+    .select({ status: pageConnections.status, checkedAt: pageConnections.inboxCheckedAt, problem: pageConnections.inboxProblem })
+    .from(pageConnections)
+    .where(eq(pageConnections.businessId, ctx.businessId))
+  if (connection?.status !== 'active' || !(await planIncludes(deps, ctx))) return
+  const now = clock()
+  const wait = connection.problem === 'busy' ? BUSY_WAIT_MS : CHECK_EVERY_MS
+  if (!connection.checkedAt || now.getTime() - connection.checkedAt.getTime() >= wait) {
+    await syncInbox(db, { meta: deps.meta, key: deps.key }, ctx, now)
+  }
+  await processInbox(db, { meta: deps.meta, key: deps.key, writer: deps.writer }, ctx, clock())
+}
+
 const asClock = (time?: Date | (() => Date)) => (typeof time === 'function' ? time : () => time ?? new Date())
 
 export async function runPublishing(db: Db, deps: JobDeps, time?: Date | (() => Date)): Promise<void> {
@@ -173,8 +189,15 @@ export async function runContent(db: Db, deps: JobDeps, time?: Date | (() => Dat
   await forEachBusiness(db, deps, (owner) => content(db, deps, owner, clock))
 }
 
+/** Comments and messages: read them from the Page and draft replies. */
+export async function runInbox(db: Db, deps: JobDeps, time?: Date | (() => Date)): Promise<void> {
+  const clock = asClock(time)
+  await forEachBusiness(db, deps, (owner) => inbox(db, deps, owner, clock))
+}
+
 /** One pass over every business. Safe to run as often as wanted. */
 export async function runJobs(db: Db, deps: JobDeps, time?: Date | (() => Date)): Promise<void> {
   await runPublishing(db, deps, time)
   await runContent(db, deps, time)
+  await runInbox(db, deps, time)
 }

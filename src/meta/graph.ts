@@ -57,6 +57,23 @@ export function graphClient(config: Config): MetaClient {
     return value
   }
 
+  // Facebook can answer 200 with "success": false.
+  const done = (json: Json) => {
+    if (json.success === false) throw new MetaError('rejected')
+  }
+  // A post's id is "page_post". A video has a plain id, and its words are its description.
+  const wordsOf = (postId: string) => (postId.includes('_') ? 'message' : 'description')
+
+  type Said = { id: string; message?: string; created_time: string; from?: { id?: string; name?: string }; parent?: { id: string } }
+  const said = (row: Said) => ({
+    id: row.id,
+    text: row.message ?? '',
+    // Facebook can leave out who wrote a comment. Its id then stands in, so no two people are merged.
+    senderId: row.from?.id ?? `unknown:${row.id}`,
+    senderName: row.from?.name ?? '',
+    at: new Date(row.created_time),
+  })
+
   return {
     loginUrl(state, redirectUri, inbox) {
       const url = new URL(`https://www.facebook.com/${VERSION}/dialog/oauth`)
@@ -118,13 +135,49 @@ export function graphClient(config: Config): MetaClient {
     },
 
     async editPost(postId, token, message) {
-      // A post's id is "page_post". A video has a plain id, and its words are its description.
-      const field = postId.includes('_') ? 'message' : 'description'
-      await call('POST', postId, { [field]: message, access_token: token })
+      done(await call('POST', postId, { [wordsOf(postId)]: message, access_token: token }))
     },
 
     async deletePost(postId, token) {
-      await call('DELETE', postId, { access_token: token })
+      try {
+        done(await call('DELETE', postId, { access_token: token }))
+      } catch (error) {
+        const refused = error instanceof MetaError && (error.kind === 'rejected' || error.kind === 'permission')
+        if (!refused || !postId.includes('_')) throw error
+        // A photo post can also be removed by removing its photo.
+        let photo: string | undefined
+        try {
+          const json = await call('GET', postId, { fields: 'attachments{type,target{id}}', access_token: token })
+          const attached = (json.attachments as { data?: { type?: string; target?: { id?: string } }[] } | undefined)?.data?.[0]
+          if (attached?.type === 'photo') photo = attached.target?.id
+        } catch {
+          // The first refusal is the one worth reporting.
+        }
+        if (!photo) throw error
+        done(await call('DELETE', photo, { access_token: token }))
+      }
+    },
+
+    async currentText(postId, token) {
+      const field = wordsOf(postId)
+      const value = (await call('GET', postId, { fields: field, access_token: token }))[field]
+      return typeof value === 'string' ? value : null
+    },
+
+    async listComments(pageId, token) {
+      const fields = 'id,comments.filter(stream).order(reverse_chronological).limit(50){id,message,from,created_time,parent}'
+      const json = await call('GET', `${pageId}/published_posts`, { fields, limit: '25', access_token: token })
+      const posts = (json.data ?? []) as { id: string; comments?: { data?: Said[] } }[]
+      return posts.flatMap((post) =>
+        (post.comments?.data ?? []).map((row) => ({ ...said(row), postId: post.id, ...(row.parent && { parentId: row.parent.id }) })),
+      )
+    },
+
+    async listMessages(pageId, token) {
+      const fields = 'id,messages.limit(10){id,message,from,created_time}'
+      const json = await call('GET', `${pageId}/conversations`, { platform: 'messenger', fields, limit: '25', access_token: token })
+      const threads = (json.data ?? []) as { id: string; messages?: { data?: Said[] } }[]
+      return threads.flatMap((thread) => (thread.messages?.data ?? []).map((row) => ({ ...said(row), thread: thread.id })))
     },
 
     async recentPosts(pageId, token) {

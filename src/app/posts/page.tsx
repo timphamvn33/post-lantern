@@ -75,6 +75,9 @@ const MESSAGES: Record<string, string> = {
   updated_on_page: 'Updated on your Page.',
   deleted_on_page: 'Deleted from your Page.',
   no_connection: 'Connect your Facebook Page first.',
+  unchanged: 'Facebook said yes, but your Page still shows the old words. Use "Open on Facebook" to change it there.',
+  change_refused: 'Facebook refused that change, and your Page is as it was.',
+  not_allowed: 'Facebook says PostLantern may not change that post. Open Facebook Page and click "Connect again".',
   no_ai: 'No AI writer is set up. Untick the box and write the post yourself.',
   no_consent: 'To use the AI writer, open Account and click "I agree" first.',
   ai_limit: 'You have used all the AI drafts for today. Try again tomorrow, or write the post yourself.',
@@ -105,7 +108,7 @@ const STATES: Record<string, string> = {
   PUBLISHING: 'Publishing', UNKNOWN: 'Checking', FAILED: 'Failed', PUBLISHED: 'Live', EXPIRED: 'Expired',
 }
 
-export default async function PostsPage({ searchParams }: { searchParams: Promise<{ status?: string; open?: string }> }) {
+export default async function PostsPage({ searchParams }: { searchParams: Promise<{ status?: string; open?: string; code?: string }> }) {
   const ctx = await requireBusiness()
   const db = getDb()
   const [profile, connection, photos, waiting, scheduled, problems, published] = await Promise.all([
@@ -119,7 +122,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
     listPosts(db, ctx, ['PUBLISHED'], true),
   ])
   const expired = await listPosts(db, ctx, ['EXPIRED'], true)
-  const { status, open: openId } = await searchParams
+  const { status, open: openId, code } = await searchParams
   // Boxes filled but not yet sent.
   const drafts = await listPosts(db, ctx, ['DRAFT'])
   const inUse = [...drafts, ...waiting, ...scheduled, ...published]
@@ -259,8 +262,10 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
   return (
     <main>
       <Nav />
-      <h1>Posts</h1>
-      {status && Object.hasOwn(MESSAGES, status) && <p role="status">{MESSAGES[status]}</p>}
+      <h1>Posts planned</h1>
+      {status && Object.hasOwn(MESSAGES, status) && (
+        <p role="status">{MESSAGES[status]}{code && /^\d{1,6}$/.test(code) && ` (Facebook code ${code})`}</p>
+      )}
       <div className="stats">
         <div><strong>{drafts.length}</strong><span>planned</span></div>
         <div><strong>{waiting.length}</strong><span>to review</span></div>
@@ -426,7 +431,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
       )}
 
       {published.length > 0 && (
-        <Section name="published" title={`Published (${published.length})`} className="published" show={published.some((post) => post.id === openId)}>
+        <Section name="published" title={`Published (${published.length})`} className="published" show={published.some((post) => post.id === openId) || about('updated', 'deleted', 'unchanged', 'change', 'not_allowed')}>
           <ul className="cards">
               {published.map((post) => card(post, (
                 <>
@@ -435,7 +440,12 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
                     <label>Text on your Page<textarea name="message" defaultValue={post.message} rows={4} maxLength={2000} key={post.message} /></label>
                     <button type="submit">Update on Facebook</button>
                   </form>
-                  {post.remotePostId && <ShareButton postId={post.remotePostId} message={post.message} />}
+                  {post.remotePostId && (
+                    <div className="row">
+                      <a className="share" href={`https://www.facebook.com/${post.remotePostId}`} target="_blank" rel="noopener noreferrer">Open on Facebook</a>
+                      <ShareButton postId={post.remotePostId} message={post.message} />
+                    </div>
+                  )}
                   <form action={deleteOnPage}>{id(post)}<button type="submit" className="quiet">Delete from Facebook</button></form>
                 </>
               ), post.publishedAt ?? post.scheduledAt))}

@@ -128,6 +128,9 @@ export const pageConnections = pgTable('page_connections', {
   userToken: text('user_token').notNull(),
   fbUserId: text('fb_user_id').notNull(),
   status: text('status').notNull().default('active'),
+  /** When comments and messages were last read, and what Facebook would not give. */
+  inboxCheckedAt: time('inbox_checked_at'),
+  inboxProblem: text('inbox_problem').notNull().default(''),
   connectedAt: time('connected_at').notNull().defaultNow(),
 })
 
@@ -183,6 +186,9 @@ export const inboxItems = pgTable(
     kind: text('kind').notNull(),
     externalId: text('external_id').notNull().unique(),
     senderId: text('sender_id').notNull(),
+    senderName: text('sender_name').notNull().default(''),
+    /** The Facebook post a comment is on. */
+    postRef: text('post_ref').notNull().default(''),
     body: text('body').notNull(),
     draft: text('draft').notNull().default(''),
     status: text('status').notNull().default('new'),

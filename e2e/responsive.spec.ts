@@ -22,6 +22,9 @@ test('pages spread out on a big screen and fit a small phone', async ({ page }) 
     await page.getByLabel('Your words, or notes for the AI').fill('Come and see us this week.')
     await page.getByRole('button', { name: 'Save', exact: true }).last().click()
     await expect(page.getByRole('status')).toContainText('Saved in your plan')
+    // The first save's message is still up during the second, so wait for the pop-up and the refresh too.
+    await expect(page.getByRole('dialog', { name: 'Planned post' })).toBeHidden()
+    await page.waitForLoadState('networkidle')
     await openSections(page)
   }
   await page.getByRole('button', { name: 'Send the plan' }).click()

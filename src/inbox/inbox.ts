@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { safely } from '@/db/errors'
 import { and, asc, desc, eq, inArray, lt } from 'drizzle-orm'
 import { z } from 'zod'
@@ -40,7 +41,8 @@ const commentValue = z.object({
   verb: z.literal('add'),
   comment_id: z.string(),
   message: z.string(),
-  from: z.object({ id: z.string() }),
+  from: z.object({ id: z.string(), name: z.string().optional() }),
+  post_id: z.string().optional(),
   created_time: z.number().optional(),
 })
 const messageValue = z.object({
@@ -61,13 +63,13 @@ async function receiveQuery(db: Db, payload: unknown): Promise<void> {
       .where(eq(pageConnections.pageId, entry.id))
     if (!owner) continue
 
-    const found: Pick<InboxItem, 'kind' | 'externalId' | 'senderId' | 'body' | 'receivedAt'>[] = []
+    const found: Found[] = []
     for (const change of entry.changes ?? []) {
       const value = commentValue.safeParse(change.value)
       if (change.field !== 'feed' || !value.success || value.data.from.id === entry.id) continue
-      const { comment_id, from, message, created_time } = value.data
+      const { comment_id, from, message, created_time, post_id } = value.data
       const receivedAt = created_time ? new Date(created_time * 1000) : new Date()
-      found.push({ kind: 'comment', externalId: comment_id, senderId: from.id, body: message, receivedAt })
+      found.push({ kind: 'comment', externalId: comment_id, senderId: from.id, senderName: from.name ?? '', postRef: post_id ?? '', body: message, receivedAt })
     }
     for (const raw of entry.messaging ?? []) {
       const value = messageValue.safeParse(raw)
@@ -75,19 +77,142 @@ async function receiveQuery(db: Db, payload: unknown): Promise<void> {
       const { sender, timestamp, message } = value.data
       found.push({ kind: 'message', externalId: message.mid, senderId: sender.id, body: message.text, receivedAt: new Date(timestamp) })
     }
-    if (found.length === 0) continue
-
     // No user is involved; the restricted role still limits the write to this business.
-    const ctx = { userId: '00000000-0000-0000-0000-000000000000', businessId: owner.businessId }
-    await withTenant(db, ctx, (tx) =>
-      tx
-        .insert(inboxItems)
-        .values(found.map((f) => ({ ...f, body: f.body.slice(0, 2000), businessId: ctx.businessId })))
-        .onConflictDoNothing(),
-    )
+    await store(db, { userId: '00000000-0000-0000-0000-000000000000', businessId: owner.businessId }, found)
   }
 }
 export const receive = safely(receiveQuery)
+
+type Found = Pick<InboxItem, 'kind' | 'externalId' | 'senderId' | 'body' | 'receivedAt'> & Partial<Pick<InboxItem, 'senderName' | 'postRef'>>
+
+/** Adds what is new. The same comment or message is stored once. */
+async function store(db: Db, ctx: TenantContext, found: Found[]): Promise<void> {
+  if (found.length === 0) return
+  await withTenant(db, ctx, (tx) =>
+    tx
+      .insert(inboxItems)
+      .values(found.map((f) => ({ ...f, body: f.body.slice(0, 2000), businessId: ctx.businessId })))
+      .onConflictDoNothing(),
+  )
+}
+
+/** Older than this is not brought in when the Page is checked. */
+const LOOK_BACK_MS = 7 * 24 * 3_600_000
+/** Still wanting the owner. */
+const OPEN = ['new', 'needs_review', 'unknown']
+
+export type SyncResult = 'ok' | 'no_connection' | 'busy'
+
+/**
+ * Reads new comments and messages from the Page. Facebook can also push them to the webhook,
+ * but only to a public address, so this is what works on a computer of your own.
+ */
+export async function syncInbox(db: Db, deps: Pick<InboxDeps, 'meta' | 'key'>, ctx: TenantContext, now = new Date()): Promise<SyncResult> {
+  const page = await pageAccess(db, deps.key, ctx)
+  if (!page) return 'no_connection'
+  const problems: string[] = []
+  let busy = false
+  let ended = false
+  async function read<T>(part: string, call: () => Promise<T[]>): Promise<T[]> {
+    try {
+      return await call()
+    } catch (error) {
+      if (!(error instanceof MetaError)) throw error
+      if (error.kind === 'auth') ended = true
+      else if (error.kind === 'rate') busy = true
+      // A network failure is simply tried again next time.
+      else if (error.kind !== 'unknown') {
+        console.warn(`Reading ${part}: ${error.message}`)
+        problems.push(part)
+      }
+      return []
+    }
+  }
+  const comments = await read('comments', () => deps.meta.listComments(page.pageId, page.token))
+  const messages = await read('messages', () => deps.meta.listMessages(page.pageId, page.token))
+  if (ended) {
+    await markNeedsReconnect(db, ctx)
+    return 'no_connection'
+  }
+
+  const recent = (at: Date) => now.getTime() - at.getTime() <= LOOK_BACK_MS
+  // Comments the Page has replied to, and when the Page last wrote in each conversation.
+  const replied = new Set(comments.filter((c) => c.senderId === page.pageId && c.parentId).map((c) => c.parentId!))
+  const answeredAt = new Map<string, number>()
+  for (const m of messages) {
+    if (m.senderId === page.pageId) answeredAt.set(m.thread, Math.max(answeredAt.get(m.thread) ?? 0, m.at.getTime()))
+  }
+  const answered = [...replied]
+  const found: Found[] = []
+  for (const c of comments) {
+    if (c.senderId === page.pageId || replied.has(c.id) || !c.text.trim() || !recent(c.at)) continue
+    found.push({ kind: 'comment', externalId: c.id, senderId: c.senderId, senderName: c.senderName, postRef: c.postId, body: c.text, receivedAt: c.at })
+  }
+  for (const m of messages) {
+    if (m.senderId === page.pageId) continue
+    if (m.at.getTime() < (answeredAt.get(m.thread) ?? 0)) answered.push(m.id)
+    else if (m.text.trim() && recent(m.at)) {
+      found.push({ kind: 'message', externalId: m.id, senderId: m.senderId, senderName: m.senderName, body: m.text, receivedAt: m.at })
+    }
+  }
+  await store(db, ctx, found)
+
+  await withTenant(db, ctx, async (tx) => {
+    if (answered.length) {
+      await tx
+        .update(inboxItems)
+        .set({ status: 'answered', reason: '' })
+        .where(and(eq(inboxItems.businessId, ctx.businessId), inArray(inboxItems.externalId, answered), inArray(inboxItems.status, OPEN)))
+    }
+    await tx
+      .update(pageConnections)
+      .set({ inboxCheckedAt: now, inboxProblem: busy ? 'busy' : problems.join(',') })
+      .where(eq(pageConnections.businessId, ctx.businessId))
+  })
+  return busy ? 'busy' : 'ok'
+}
+
+export async function inboxStatus(db: Db, ctx: TenantContext) {
+  const [row] = await withTenant(db, ctx, (tx) =>
+    tx
+      .select({ checkedAt: pageConnections.inboxCheckedAt, problem: pageConnections.inboxProblem, status: pageConnections.status })
+      .from(pageConnections)
+      .where(eq(pageConnections.businessId, ctx.businessId)),
+  )
+  return row ?? null
+}
+
+export type Alerts = {
+  /** How many comments and messages are waiting. */
+  count: number
+  latest: { id: string; kind: string; who: string; text: string; at: string }[]
+  /** Changes whenever the list on screen would. */
+  stamp: string
+}
+
+/** What the notification bell shows. */
+export async function inboxAlerts(db: Db, ctx: TenantContext): Promise<Alerts> {
+  const rows = await listInbox(db, ctx)
+  const open = rows.filter((i) => OPEN.includes(i.status))
+  return {
+    count: open.length,
+    latest: open.slice(0, 6).map((i) => ({
+      id: i.id, kind: i.kind, who: i.senderName, text: i.body.slice(0, 90), at: i.receivedAt.toISOString(),
+    })),
+    stamp: createHash('sha256').update(rows.map((i) => `${i.id}:${i.status}:${i.draft.length}`).join()).digest('hex').slice(0, 16),
+  }
+}
+
+/** Asks the AI for a new draft of one reply that has not been sent. */
+export async function redraft(db: Db, deps: InboxDeps, ctx: TenantContext, id: string, now = new Date()): Promise<boolean> {
+  if (!z.uuid().safeParse(id).success) return false
+  const [item] = await withTenant(db, ctx, (tx) =>
+    tx.update(inboxItems).set({ status: 'new', reason: '' }).where(and(mine(ctx, id), inArray(inboxItems.status, ['new', 'needs_review']))).returning(),
+  )
+  if (!item) return false
+  await draftFor(db, deps, ctx, item, now)
+  return true
+}
 
 export async function listInbox(db: Db, ctx: TenantContext): Promise<InboxItem[]> {
   return withTenant(db, ctx, (tx) =>
@@ -159,7 +284,7 @@ export async function dismissItem(db: Db, ctx: TenantContext, id: string): Promi
     tx
       .update(inboxItems)
       .set({ status: 'dismissed' })
-      .where(and(mine(ctx, id), inArray(inboxItems.status, ['new', 'needs_review', 'unknown'])))
+      .where(and(mine(ctx, id), inArray(inboxItems.status, OPEN)))
       .returning({ id: inboxItems.id }),
   )
   return rows.length > 0

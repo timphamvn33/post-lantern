@@ -45,6 +45,11 @@ test('connect, draft, approve, publish, reply, and delete the account', async ({
   await expect(page.getByRole('status')).toHaveText('Published to your Page.')
   expect((await fakePage()).posts).toMatchObject([{ message: 'A fresh chair is waiting for you.', photo: true }])
 
+  // Published posts are folded away, and the list opens with a click.
+  await page.goto('/posts')
+  await expect(page.locator('details.fold')).not.toHaveAttribute('open')
+  await expect(page.locator('details.fold li.card')).toBeHidden()
+  await page.locator('details.fold > summary').click()
   await openCards(page)
   await page.getByLabel('Text on your Page').fill('Two chairs are waiting for you.')
   await page.getByRole('button', { name: 'Update on Facebook' }).click()

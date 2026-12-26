@@ -323,19 +323,22 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
 
       {published.length > 0 && (
         <section>
-          <h2>Published</h2>
-          <ul className="cards">
-            {published.map((post) => card(post, (
-              <>
-                <form action={changeOnPage}>
-                  {id(post)}
-                  <label>Text on your Page<textarea name="message" defaultValue={post.message} rows={4} maxLength={2000} key={post.message} /></label>
-                  <button type="submit">Update on Facebook</button>
-                </form>
-                <form action={deleteOnPage}>{id(post)}<button type="submit" className="quiet">Delete from Facebook</button></form>
-              </>
-            ), post.publishedAt ?? post.scheduledAt))}
-          </ul>
+          {/* Folded to save space. It stays open while the owner is changing one of these posts. */}
+          <details className="fold" open={published.some((post) => post.id === openId) || undefined}>
+            <summary><h2>Published ({published.length})</h2></summary>
+            <ul className="cards">
+              {published.map((post) => card(post, (
+                <>
+                  <form action={changeOnPage}>
+                    {id(post)}
+                    <label>Text on your Page<textarea name="message" defaultValue={post.message} rows={4} maxLength={2000} key={post.message} /></label>
+                    <button type="submit">Update on Facebook</button>
+                  </form>
+                  <form action={deleteOnPage}>{id(post)}<button type="submit" className="quiet">Delete from Facebook</button></form>
+                </>
+              ), post.publishedAt ?? post.scheduledAt))}
+            </ul>
+          </details>
         </section>
       )}
     </main>

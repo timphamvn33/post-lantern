@@ -183,6 +183,8 @@ input[type='file'] { max-width: 100%; }
 }
 
 /* A folded post: its date, a small picture and two lines of its words, ending in an ellipsis. */
+.fold > summary { cursor: pointer; }
+.fold > summary h2 { display: inline-block; vertical-align: middle; }
 li.card summary { cursor: pointer; }
 li.card summary .card-head { display: inline-flex; vertical-align: middle; margin: 0 0 0.4rem; }
 .peek { display: flex; gap: 0.75rem; align-items: flex-start; }

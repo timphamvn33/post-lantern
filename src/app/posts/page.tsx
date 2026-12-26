@@ -13,7 +13,7 @@ import { requireBusiness } from '@/web/current-user'
 import { Nav } from '../nav'
 import {
   anotherPicture, saveHolidays, approve, removePhoto, approveClean, cancel, changeOnPage, deleteOnPage, rewrite, save,
-  saveAutoApprove, saveSettings, sendNow, sendThePlan, startAgain, stopAll,
+  moveBox, removePlanned, saveAutoApprove, saveSettings, sendNow, sendThePlan, startAgain, stopAll,
 } from './actions'
 import { AiSubmit } from './ai-submit'
 import { ShareButton } from './share-button'
@@ -26,6 +26,9 @@ import { PlanTable, type Box } from './plan-table'
 
 const MESSAGES: Record<string, string> = {
   planned: 'Saved in your plan. Press "Send the plan" when you are ready.',
+  writing: 'Saved. The AI is writing it now, and you can carry on.',
+  moved: 'Moved.',
+  not_ready: 'Not sent yet: a post is still being written, or the AI could not write it. Open that box.',
   sent: 'Your plan is under Waiting for you. Approve each post when you are happy.',
   sent_approved: 'Your plan is sent. Posts with nothing to check are approved; any others are waiting for you.',
   nothing_to_send: 'There is nothing to send. Fill a box in a ticked day first.',
@@ -136,6 +139,8 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
   ] as const).flatMap(([list, state]) =>
     list.map((post) => ({
       id: post.id,
+      writing: Boolean(post.writingAt),
+      failed: Boolean(post.error) && post.status !== 'PUBLISHED',
       date: todayIn(profile!.timezone, post.scheduledAt),
       time: timeIn(profile!.timezone, post.scheduledAt),
       state,
@@ -214,6 +219,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
             />
           </label>
           <label>Text<textarea name="message" defaultValue={post.message} rows={rows(post.message)} maxLength={2000} key={post.message} /></label>
+          {post.writingAt && <p className="note">The AI is writing this one.</p>}
           {post.error && <p role="alert">{post.error}</p>}
           {post.warnings.length > 0 && (
             <ul className="warnings">
@@ -311,8 +317,10 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
           today={today}
           now={time}
           ai={getWriter() !== null}
-          sendPlan={sendThePlan}
-          remove={cancel}
+          messages={MESSAGES}
+          send={sendThePlan}
+          remove={removePlanned}
+          move={moveBox}
         />
       </Section>
 

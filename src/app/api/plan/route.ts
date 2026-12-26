@@ -1,4 +1,4 @@
-import { NextResponse, type NextRequest } from 'next/server'
+import { after, NextResponse, type NextRequest } from 'next/server'
 import { getWriter } from '@/ai'
 import { allow } from '@/auth/rate-limit'
 import { billing, planAllows, postsPerWeek } from '@/billing/billing'
@@ -7,11 +7,11 @@ import { getEnv } from '@/env'
 import { addPhoto } from '@/photos/photos'
 import { localStorage } from '@/photos/storage'
 import { MAX_VIDEO_BYTES } from '@/photos/video'
-import { PLAN_DAYS, savePlanned } from '@/posts/plan'
+import { PLAN_DAYS, savePlanned, writePlanned } from '@/posts/plan'
 import { currentUser, findBusinessId } from '@/web/current-user'
 import { isSameOrigin } from '@/web/origin'
 
-/** Saves one box of the table. */
+/** Saves one box of the table and answers with a status word. Any AI writing follows the answer. */
 export async function POST(request: NextRequest) {
   const env = getEnv()
   if (!isSameOrigin(request.headers.get('origin'), env.APP_URL)) return new NextResponse(null, { status: 403 })
@@ -19,8 +19,7 @@ export async function POST(request: NextRequest) {
   const businessId = user && (await findBusinessId(user.userId))
   if (!user || !businessId) return NextResponse.redirect(new URL('/signin', env.APP_URL), 303)
 
-  let days = PLAN_DAYS[0]
-  const back = (status: string) => NextResponse.redirect(new URL(`/posts?plan=${days}&status=${status}`, env.APP_URL), 303)
+  const back = (status: string) => NextResponse.json({ status })
 
   // Refuse before reading the body. The extra allows for the form's own wrapping.
   const length = Number(request.headers.get('content-length'))
@@ -29,7 +28,7 @@ export async function POST(request: NextRequest) {
 
   const form = await request.formData()
   const field = (name: string) => String(form.get(name) ?? '')
-  days = PLAN_DAYS.find((d) => d === Number(field('days'))) ?? days
+  const days = PLAN_DAYS.find((d) => d === Number(field('days'))) ?? PLAN_DAYS[0]
 
   const ctx = { userId: user.userId, businessId }
   const db = getDb()
@@ -49,9 +48,10 @@ export async function POST(request: NextRequest) {
     photoId = added.id
   }
 
+  const writer = getWriter()
   const result = await savePlanned(
     db,
-    { writer: getWriter(), storage },
+    { writer },
     ctx,
     {
       id: field('id') || undefined,
@@ -65,5 +65,10 @@ export async function POST(request: NextRequest) {
     { limit: await postsPerWeek(db, ctx) },
   )
   if (!result.ok) return back(`plan_${result.reason}`)
-  return back(result.post.status === 'DRAFT' ? 'planned' : 'saved')
+  const { id, writingAt, status } = result.post
+  if (writingAt && writer) {
+    after(() => writePlanned(db, { writer, storage }, ctx, id))
+    return back('writing')
+  }
+  return back(status === 'DRAFT' ? 'planned' : 'saved')
 }

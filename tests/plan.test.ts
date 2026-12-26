@@ -4,11 +4,12 @@ import { join } from 'node:path'
 import { eq } from 'drizzle-orm'
 import { beforeEach, describe, expect, test } from 'vitest'
 import { fakeWriter } from '@/ai/fake'
+import { WriterError } from '@/ai/writer'
 import type { Db } from '@/db/client'
 import { posts } from '@/db/schema'
 import type { TenantContext } from '@/db/tenant'
 import { localStorage, type PhotoStorage } from '@/photos/storage'
-import { planWindow, reminders, savePlanned, sendPlan, setAutoApprove, weekCounts } from '@/posts/plan'
+import { claimStale, movePlanned, planWindow, reminders, savePlanned, sendPlan, setAutoApprove, weekCounts, writePlanned } from '@/posts/plan'
 import { approvePost, cancelPost, editPost, getPost, listPosts, movedTo } from '@/posts/posts'
 import { expirePosts } from '@/posts/publish'
 import { createTestDb } from '../test/helpers/db'
@@ -84,12 +85,6 @@ describe('filling a box', () => {
     expect(await planned({ id: other.id, date: '2026-12-29' })).toMatchObject({ id: other.id })
   })
 
-  test('the AI writes it from the notes', async () => {
-    const post = await planned({ useAi: true, text: '' })
-    expect(post.message).not.toBe('')
-    expect(post.status).toBe('DRAFT')
-  })
-
   test('editing keeps it planned and can move it, freeing the old box', async () => {
     const post = await planned()
     const moved = await planned({ id: post.id, date: '2026-12-30', time: '15:00', text: 'New words' })
@@ -109,14 +104,14 @@ describe('sending the plan', () => {
   test('moves ticked days to waiting and leaves unticked ones planned', async () => {
     const one = await planned()
     const two = await planned({ date: '2026-12-30' })
-    expect(await send(['2026-12-30'])).toEqual({ sent: 1, approved: 0 })
+    expect(await send(['2026-12-30'])).toEqual({ sent: 1, approved: 0, unready: 0 })
     expect(await status(one.id)).toBe('PENDING_APPROVAL')
     expect(await status(two.id)).toBe('DRAFT')
   })
 
   test('sends only what the period shows', async () => {
     const later = await planned({ date: '2027-01-08', days: 14 })
-    expect(await send([], 7)).toEqual({ sent: 0, approved: 0 })
+    expect(await send([], 7)).toEqual({ sent: 0, approved: 0, unready: 0 })
     expect(await status(later.id)).toBe('DRAFT')
   })
 
@@ -124,7 +119,7 @@ describe('sending the plan', () => {
     await setAutoApprove(db, a, true)
     const clean = await planned()
     const doubtful = await planned({ date: '2026-12-30', text: 'Loaves only $1!' })
-    expect(await send()).toEqual({ sent: 2, approved: 1 })
+    expect(await send()).toEqual({ sent: 2, approved: 1, unready: 0 })
     expect(await status(clean.id)).toBe('APPROVED')
     expect(await status(doubtful.id)).toBe('PENDING_APPROVAL')
   })
@@ -165,5 +160,84 @@ describe('time', () => {
     await send()
     expect((await reminders(db, a, now)).going).toHaveLength(1)
     expect(await listPosts(db, a, ['APPROVED'])).toHaveLength(2)
+  })
+})
+
+const write = (id: string, writer = fakeWriter()) => writePlanned(db, { writer, storage }, a, id, now)
+const broken = { ...fakeWriter(), write: async (): Promise<never> => { throw new WriterError('unavailable') } }
+
+describe('the AI writes after the box is saved', () => {
+  test('saves at once, then fills in the words', async () => {
+    const post = await planned({ useAi: true, text: '' })
+    expect(post).toMatchObject({ status: 'DRAFT', message: '', writingAt: now })
+    await write(post.id)
+    const done = (await getPost(db, a, post.id))!
+    expect(done).toMatchObject({ status: 'DRAFT', writingAt: null, error: null })
+    expect(done.message).not.toBe('')
+  })
+
+  test('a post still being written is not sent', async () => {
+    const post = await planned({ useAi: true })
+    expect(await send()).toEqual({ sent: 0, approved: 0, unready: 1 })
+    expect(await status(post.id)).toBe('DRAFT')
+  })
+
+  test('a failure keeps the notes, says so, and is not sent until saved again', async () => {
+    const post = await planned({ useAi: true, text: 'about the bread' })
+    await write(post.id, broken)
+    expect(await getPost(db, a, post.id)).toMatchObject({ message: 'about the bread', writingAt: null, error: expect.stringContaining('AI') })
+    expect(await send()).toEqual({ sent: 0, approved: 0, unready: 1 })
+    await planned({ id: post.id, text: 'My own words' })
+    expect(await send()).toEqual({ sent: 1, approved: 0, unready: 0 })
+  })
+
+  test('a sent post being rewritten cannot be approved meanwhile', async () => {
+    const post = await planned()
+    await send()
+    await approvePost(db, a, post.id, {}, now)
+    await planned({ id: post.id, useAi: true })
+    expect(await status(post.id)).toBe('PENDING_APPROVAL')
+    expect(await approvePost(db, a, post.id, {}, now)).toBe('changed')
+  })
+
+  test('a removed post is not brought back', async () => {
+    const post = await planned({ useAi: true })
+    await cancelPost(db, a, post.id)
+    await write(post.id)
+    expect(await status(post.id)).toBe('CANCELLED')
+  })
+
+  test('one left unwritten is picked up again, by one worker only', async () => {
+    const post = await planned({ useAi: true })
+    expect(await claimStale(db, a, now)).toEqual([])
+    const later = new Date(now.getTime() + 4 * 60_000)
+    expect(await claimStale(db, a, later)).toEqual([post.id])
+    expect(await claimStale(db, a, later)).toEqual([])
+  })
+})
+
+describe('dragging a box', () => {
+  const move = (id: string, date: string, hour: number) => movePlanned(db, a, { id, date, hour, days: 7 }, {}, now)
+
+  test('takes the hour it is dropped on and keeps the minutes', async () => {
+    const post = await planned({ time: '09:30' })
+    expect((await move(post.id, '2026-12-31', 15)).ok).toBe(true)
+    expect(await getPost(db, a, post.id)).toMatchObject({ status: 'DRAFT', message: post.message, scheduledAt: new Date('2026-12-31T20:30:00Z') })
+  })
+
+  test('dropped on the hour now running, goes out in a few minutes', async () => {
+    const post = await planned()
+    await move(post.id, '2026-12-28', 8)
+    expect((await getPost(db, a, post.id))!.scheduledAt).toEqual(new Date('2026-12-28T13:35:00Z'))
+  })
+
+  test('is refused on a full hour, a past one, or for an approved post', async () => {
+    const one = await planned()
+    await planned({ date: '2026-12-30' })
+    expect(await move(one.id, '2026-12-30', 9)).toEqual({ ok: false, reason: 'taken' })
+    expect(await move(one.id, '2026-12-28', 7)).toEqual({ ok: false, reason: 'past' })
+    await send()
+    await approvePost(db, a, one.id, {}, now)
+    expect(await move(one.id, '2026-12-31', 9)).toEqual({ ok: false, reason: 'not_found' })
   })
 })

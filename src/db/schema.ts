@@ -160,6 +160,8 @@ export const posts = pgTable(
     error: text('error'),
     attempts: integer('attempts').notNull().default(0),
     publishingAt: time('publishing_at'),
+    /** Set while the AI is writing it, which happens after the owner's save. */
+    writingAt: time('writing_at'),
     publishedAt: time('published_at'),
     createdAt: createdAt(),
   },

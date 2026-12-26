@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { hasConsent } from '@/business/consent'
 import { getIllustrator, getWriter } from '@/ai'
-import { billing, planAllows } from '@/billing/billing'
+import { billing, planAllows, postsPerWeek } from '@/billing/billing'
 import { getDb } from '@/db/client'
 import { getEnv } from '@/env'
 import type { TenantContext } from '@/db/tenant'
@@ -15,7 +15,7 @@ import { rewritePost } from '@/posts/draft'
 import { draftHolidays, newPicture, setHolidays } from '@/posts/holidays'
 import { approveAll, approvePost, cancelPost, editPost, getPost, movedTo, startPosting, stopPosting } from '@/posts/posts'
 import { editPublished, publishNow, removePublished } from '@/posts/publish'
-import { sendPlan, setAutoApprove } from '@/posts/plan'
+import { movePlanned, sendPlan, setAutoApprove } from '@/posts/plan'
 import { requireBusiness } from '@/web/current-user'
 import { publishDeps } from '@/web/deps'
 
@@ -53,11 +53,31 @@ export async function saveSettings(form: FormData) {
   done(result.ok ? 'settings_saved' : 'settings_invalid')
 }
 
-export async function sendThePlan(form: FormData) {
+// The table's actions answer with a status word instead of redirecting, so the page stays where it is.
+export async function sendThePlan(form: FormData): Promise<string> {
   const ctx = await requireBusiness()
-  if (await planMissing(ctx)) done('no_plan')
+  if (await planMissing(ctx)) return 'no_plan'
   const result = await sendPlan(getDb(), ctx, { days: Number(field(form, 'days')), offDates: form.getAll('off').map(String) })
-  done(!result.sent ? 'nothing_to_send' : result.approved ? 'sent_approved' : 'sent')
+  revalidatePath('/posts')
+  if (!result.sent) return result.unready ? 'not_ready' : 'nothing_to_send'
+  return result.approved ? 'sent_approved' : 'sent'
+}
+
+export async function removePlanned(id: string): Promise<string> {
+  const ctx = await requireBusiness()
+  const ok = await cancelPost(getDb(), ctx, String(id))
+  revalidatePath('/posts')
+  return ok ? 'cancelled' : 'not_found'
+}
+
+export async function moveBox(id: string, date: string, hour: number, days: number): Promise<string> {
+  const ctx = await requireBusiness()
+  // Arguments come from the browser, so they are checked like a form's.
+  if (!Number.isInteger(hour) || hour < 0 || hour > 23) return 'plan_time'
+  const result = await movePlanned(getDb(), ctx, { id: String(id), date: String(date), hour, days }, { limit: await postsPerWeek(getDb(), ctx) })
+  revalidatePath('/posts')
+  if (!result.ok) return `plan_${result.reason}`
+  return result.post.status === 'DRAFT' ? 'moved' : 'saved'
 }
 
 export async function saveAutoApprove(form: FormData) {

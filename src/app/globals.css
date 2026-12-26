@@ -215,6 +215,10 @@ table.plan .slot[data-state='waiting'] { border-color: #b26a00; background: colo
 table.plan .slot[data-state='approved'] { border-color: var(--fill); background: var(--fill); color: var(--on-accent); }
 table.plan .slot[data-state='posted'] { border-color: #1a7f37; background: color-mix(in srgb, #2da44e 30%, var(--card)); }
 table.plan .slot[data-state='problem'], table.plan .slot[data-state='missed'] { border-color: #c62828; background: color-mix(in srgb, #e53935 28%, var(--card)); }
+table.plan .slot[draggable='true'] { cursor: grab; }
+table.plan .slot[data-writing] { border-style: dashed; animation: writing 1.2s ease-in-out infinite alternate; }
+@keyframes writing { to { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { table.plan .slot[data-writing] { animation: none; } }
 table.plan .slot:disabled { opacity: 0.3; cursor: default; }
 table.plan tr[data-off] th { opacity: 0.45; }
 .periods button[aria-pressed='true'] { background: var(--accent); color: light-dark(#fff, #000); }

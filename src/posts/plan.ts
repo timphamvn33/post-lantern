@@ -1,4 +1,4 @@
-import { and, eq, gt, inArray, lte, ne, notInArray } from 'drizzle-orm'
+import { and, eq, gt, inArray, lt, lte, ne, notInArray } from 'drizzle-orm'
 import { WriterError, type Writer } from '@/ai/writer'
 import { audit } from '@/db/audit'
 import type { Db } from '@/db/client'
@@ -84,10 +84,10 @@ export type PlanResult =
 /** Fills or changes one box of the table. */
 export async function savePlanned(
   db: Db,
-  deps: { writer: Writer | null; storage: PhotoStorage },
+  deps: { writer: Writer | null; storage?: PhotoStorage },
   ctx: TenantContext,
   input: PlanInput,
-  options: { limit?: number } = {},
+  options: { limit?: number; keepError?: boolean } = {},
   now = new Date(),
 ): Promise<PlanResult> {
   const no = (reason: Extract<PlanResult, { ok: false }>['reason']) => ({ ok: false as const, reason })
@@ -113,19 +113,10 @@ export async function savePlanned(
 
   const text = input.text.trim()
   const photoId = input.photoId || null
-  let written: { message: string; extraWarnings?: Parameters<typeof createPost>[2]['extraWarnings'] } = { message: text }
   if (input.useAi) {
     if (!deps.writer) return no('no_ai')
     const block = await aiBlock(db, ctx, now)
     if (block) return no(block)
-    try {
-      written = await compose(deps.writer, await material(db, ctx, at), {
-        photo: await pictureOf(db, deps.storage, ctx, photoId), at, note: text || null, topic: null,
-      })
-    } catch (error) {
-      if (!(error instanceof WriterError)) throw error
-      return no('ai_failed')
-    }
   } else if (!text) return no('empty')
 
   const slotKey = `plan:${input.date}:${hour}`
@@ -135,23 +126,93 @@ export async function savePlanned(
       tx.update(posts).set({ slotKey: null }).where(and(eq(posts.businessId, ctx.businessId), eq(posts.slotKey, slotKey), notInArray(posts.status, TAKEN))),
     )
   }
+  // The box is saved now. When the AI is to write it, that follows: see writePlanned.
+  const writing = input.useAi ? { writingAt: now, note: text || null, error: null } : {}
   if (!before) {
-    const post = await createPost(
-      db, ctx,
-      { source: 'plan', draft: true, scheduledAt: at, slotKey, photoId, note: input.useAi ? text || null : null, ...written },
-      now,
-    )
-    return { ok: true, post }
+    const post = await createPost(db, ctx, { source: 'plan', draft: true, scheduledAt: at, slotKey, photoId, message: text }, now)
+    if (input.useAi) await mark(db, ctx, post.id, writing)
+    return { ok: true, post: (await getPost(db, ctx, post.id))! }
   }
+  const message = input.useAi ? before.message : text
   // Nothing changed, so an approval stays.
-  if (!moved && written.message === before.message && photoId === before.photoId) return { ok: true, post: before }
-  const change = { ...written, photoId, scheduledAt: moved ? at : undefined }
-  if (!(await editPost(db, ctx, before.id, change, now))) return no('not_found')
-  const extra = { ...(input.useAi && { note: text || null }), ...(isPlan && moved && { slotKey }) }
-  if (Object.keys(extra).length) {
-    await withTenant(db, ctx, (tx) => tx.update(posts).set(extra).where(and(eq(posts.id, before.id), eq(posts.businessId, ctx.businessId))))
+  const same = !input.useAi && !moved && message === before.message && photoId === before.photoId
+  if (!same && !(await editPost(db, ctx, before.id, { message, photoId, scheduledAt: moved ? at : undefined }, now))) return no('not_found')
+  const extra = {
+    ...writing,
+    // The owner has looked at it and saved, so an earlier failure no longer holds it back.
+    ...(!input.useAi && !options.keepError && { error: null, writingAt: null }),
+    ...(isPlan && moved && { slotKey }),
   }
+  if (Object.keys(extra).length) await mark(db, ctx, before.id, extra)
   return { ok: true, post: (await getPost(db, ctx, before.id))! }
+}
+
+const mark = (db: Db, ctx: TenantContext, id: string, values: Partial<Post>) =>
+  withTenant(db, ctx, (tx) => tx.update(posts).set(values).where(and(eq(posts.id, id), eq(posts.businessId, ctx.businessId))))
+
+const NOT_WRITTEN = 'The AI could not write this one. Try again, or write it yourself.'
+
+/** Writes a box that was saved for the AI. Safe to call for one that no longer needs it. */
+export async function writePlanned(
+  db: Db,
+  deps: { writer: Writer; storage: PhotoStorage },
+  ctx: TenantContext,
+  id: string,
+  now = new Date(),
+): Promise<void> {
+  const post = await getPost(db, ctx, id)
+  if (!post?.writingAt || !OPEN_STATES.includes(post.status)) return
+  try {
+    const at = post.scheduledAt > now ? post.scheduledAt : now
+    const written = await compose(deps.writer, await material(db, ctx, at), {
+      photo: await pictureOf(db, deps.storage, ctx, post.photoId), at, note: post.note, topic: null,
+    })
+    // Read again: the owner may have changed or removed it while the AI worked.
+    const current = await getPost(db, ctx, id)
+    if (current?.writingAt?.getTime() !== post.writingAt.getTime()) return
+    if (await editPost(db, ctx, id, written, now)) await mark(db, ctx, id, { writingAt: null, error: null })
+  } catch (error) {
+    await mark(db, ctx, id, { writingAt: null, error: NOT_WRITTEN })
+    if (!(error instanceof WriterError)) throw error
+  }
+}
+
+/** Boxes left unwritten, by a restart for one. Claiming them stops two workers writing the same one. */
+export async function claimStale(db: Db, ctx: TenantContext, now = new Date()): Promise<string[]> {
+  const rows = await withTenant(db, ctx, (tx) =>
+    tx
+      .update(posts)
+      .set({ writingAt: now })
+      .where(and(
+        eq(posts.businessId, ctx.businessId),
+        inArray(posts.status, OPEN_STATES),
+        lt(posts.writingAt, new Date(now.getTime() - 3 * 60_000)),
+      ))
+      .returning({ id: posts.id }),
+  )
+  return rows.map((r) => r.id)
+}
+
+/** A box dragged to another hour. The post keeps its words, picture and minutes. */
+export async function movePlanned(
+  db: Db,
+  ctx: TenantContext,
+  input: { id: string; date: string; hour: number; days: number },
+  options: { limit?: number } = {},
+  now = new Date(),
+): Promise<PlanResult> {
+  const post = await getPost(db, ctx, input.id)
+  // An approved post is not dragged: moving it would quietly remove the approval.
+  if (!post || !['DRAFT', 'PENDING_APPROVAL', 'HELD'].includes(post.status) || post.writingAt) return { ok: false, reason: 'not_found' }
+  const { timezone } = await businessOf(db, ctx)
+  const hour = String(input.hour).padStart(2, '0')
+  let time = `${hour}:${timeIn(timezone, post.scheduledAt).slice(3)}`
+  const running = input.date === todayIn(timezone, now) && timeIn(timezone, now).startsWith(hour)
+  if (running && zonedToUtc(input.date, time, timezone) <= now) {
+    time = `${hour}:${String(Math.min(59, Number(timeIn(timezone, now).slice(3)) + 5)).padStart(2, '0')}`
+  }
+  const same = { id: post.id, date: input.date, time, days: input.days, text: post.message || ' ', useAi: false, photoId: post.photoId }
+  return savePlanned(db, { writer: null }, ctx, same, { ...options, keepError: true }, now)
 }
 
 /** The AI is sent pictures only: a video is for the owner to watch before approving. */
@@ -171,8 +232,8 @@ export async function sendPlan(
   ctx: TenantContext,
   input: { days: number; offDates: string[] },
   now = new Date(),
-): Promise<{ sent: number; approved: number }> {
-  const result = { sent: 0, approved: 0 }
+): Promise<{ sent: number; approved: number; unready: number }> {
+  const result = { sent: 0, approved: 0, unready: 0 }
   const business = await businessOf(db, ctx)
   if (business.stoppedAt || !PLAN_DAYS.includes(input.days)) return result
   const ticked = new Set(planWindow(business.timezone, input.days, now).filter((d) => !input.offDates.includes(d)))
@@ -181,7 +242,10 @@ export async function sendPlan(
   )
   for (const post of drafts) {
     const warnings = await sendDraft(db, ctx, post.id, now)
-    if (!warnings) continue
+    if (!warnings) {
+      result.unready++
+      continue
+    }
     result.sent++
     if (business.autoApprove && !warnings.length && (await approvePost(db, ctx, post.id, {}, now)) === 'approved') result.approved++
   }

@@ -133,7 +133,7 @@ async function recheck(db: Db, ctx: TenantContext, post: Post, now: Date): Promi
 /** Sends a planned post for approval, checked against what is true today. */
 export async function sendDraft(db: Db, ctx: TenantContext, id: string, now = new Date()): Promise<Warning[] | null> {
   const post = await getPost(db, ctx, id)
-  if (!post || post.status !== 'DRAFT') return null
+  if (!post || post.status !== 'DRAFT' || post.writingAt || post.error) return null
   const warnings = await recheck(db, ctx, post, now)
   const rows = await withTenant(db, ctx, (tx) =>
     tx
@@ -154,7 +154,7 @@ export async function approvePost(
 ): Promise<ApproveResult> {
   let post = await getPost(db, ctx, id)
   if (!post || !['PENDING_APPROVAL', 'HELD', 'FAILED'].includes(post.status)) return 'not_found'
-  if (options.version !== undefined && options.version !== postVersion(post)) return 'changed'
+  if (post.writingAt || (options.version !== undefined && options.version !== postVersion(post))) return 'changed'
   let acknowledged = options.acknowledged
   // The words on screen are the ones being approved, so changes not yet saved are saved first.
   const message = options.message ?? post.message

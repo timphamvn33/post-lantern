@@ -13,7 +13,7 @@ import type { Mailer } from '@/mail/mailer'
 import type { MetaClient } from '@/meta/client'
 import type { PhotoStorage } from '@/photos/storage'
 import { draftHolidays } from '@/posts/holidays'
-import { reminders } from '@/posts/plan'
+import { claimStale, reminders, writePlanned } from '@/posts/plan'
 import { listPosts } from '@/posts/posts'
 import { expirePosts, publishPost, recoverUnknown } from '@/posts/publish'
 
@@ -130,6 +130,10 @@ async function publishing(db: Db, deps: JobDeps, { ctx, email }: Owner, clock: (
 /** Everything that may be slow: replies, holiday drafts and reminders. */
 async function content(db: Db, deps: JobDeps, owner: Owner, clock: () => Date): Promise<void> {
   const { ctx } = owner
+  // Boxes can be planned before a Page is connected, so this comes first.
+  if (deps.writer) {
+    for (const id of await claimStale(db, ctx, clock())) await writePlanned(db, { writer: deps.writer, storage: deps.storage }, ctx, id, clock())
+  }
   if (!(await connectionOf(db, ctx)) || !(await planIncludes(deps, ctx))) return
   if (deps.inbox && deps.meta && deps.key) {
     await processInbox(db, { meta: deps.meta, key: deps.key, writer: deps.writer }, ctx, clock())

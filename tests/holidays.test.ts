@@ -11,7 +11,7 @@ import type { TenantContext } from '@/db/tenant'
 import { addPhoto, listPhotos } from '@/photos/photos'
 import { localStorage, type PhotoStorage } from '@/photos/storage'
 import { draftSlots, slotsBetween } from '@/posts/draft'
-import { draftHolidays, HOLIDAYS, newPicture, nextDate, setHolidays } from '@/posts/holidays'
+import { draftHolidays, HOLIDAYS, newPicture, nextDate, setHolidays, upcoming } from '@/posts/holidays'
 import { approvePost, cancelPost, getPost, listPosts } from '@/posts/posts'
 import { createTestDb } from '../test/helpers/db'
 import { makeBusiness } from '../test/helpers/seed'
@@ -41,6 +41,13 @@ test('works out the date of each holiday', () => {
   expect(on('fathers_day', '2027-01-01')).toBe('2027-06-20')
   expect(on('labor_day', '2027-01-01')).toBe('2027-09-06')
   expect(on('thanksgiving', '2027-01-01')).toBe('2027-11-25')
+})
+
+test('a holiday whose posting time has gone by is shown for next year', () => {
+  const christmas = HOLIDAYS.find((h) => h.id === 'christmas')!
+  const business = { timezone: 'America/New_York', postingTime: '10:00' }
+  expect(upcoming(christmas, business, new Date('2026-12-25T14:00:00Z')).date).toBe('2026-12-25')
+  expect(upcoming(christmas, business, now).date).toBe('2027-12-25')
 })
 
 describe('holiday drafts', () => {

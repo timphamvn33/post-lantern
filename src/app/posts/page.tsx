@@ -7,9 +7,8 @@ import { getDb } from '@/db/client'
 import { getEnv } from '@/env'
 import { getConnection } from '@/meta/connect'
 import { listPhotos } from '@/photos/photos'
-import { HOLIDAYS, nextDate } from '@/posts/holidays'
+import { HOLIDAYS, upcoming } from '@/posts/holidays'
 import { listPosts, postVersion, type Post } from '@/posts/posts'
-import { todayIn } from '@/facts/money'
 import { requireBusiness } from '@/web/current-user'
 import { Nav } from '../nav'
 import {
@@ -58,7 +57,7 @@ const MESSAGES: Record<string, string> = {
   added_no_plan: 'Photo added. Choose a plan under Billing to have posts written.',
   added_no_ai: 'Photo added.',
   schedule_saved: 'Schedule saved.',
-  holidays_saved: 'Holidays saved. Each post is drafted a week before its day.',
+  holidays_saved: 'Holidays saved. Nothing to draft yet: each post is drafted a week before the date shown.',
   holiday_drafted: 'Holidays saved, and a holiday post is waiting for you to check.',
   holiday_picture: 'Google could not make the picture. AI pictures need billing turned on in Google AI Studio.',
   holiday_text: 'The AI could not write the holiday post. Save your holidays again in a few minutes.',
@@ -105,7 +104,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
   })
 
   const dayOf = (date: string) =>
-    new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' }).format(new Date(`${date}T12:00:00Z`))
+    new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(`${date}T12:00:00Z`))
 
   const videos = new Set(photos.filter((p) => p.kind === 'video').map((p) => p.id))
   const show = (mediaId: string, label: string) =>
@@ -286,7 +285,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
             <legend>Holidays</legend>
             {HOLIDAYS.map((h) => (
               <label key={h.id}>
-                <input type="checkbox" name="holiday" value={h.id} defaultChecked={profile!.holidays.includes(h.id)} /> {h.name}, {dayOf(nextDate(h, todayIn(profile!.timezone, new Date())))}
+                <input type="checkbox" name="holiday" value={h.id} defaultChecked={profile!.holidays.includes(h.id)} /> {h.name}, {dayOf(upcoming(h, profile!).date)}
               </label>
             ))}
           </fieldset>

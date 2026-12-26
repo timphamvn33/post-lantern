@@ -45,6 +45,13 @@ export function nextDate(holiday: Holiday, today: string): string {
   return holiday.on(year) >= today ? holiday.on(year) : holiday.on(year + 1)
 }
 
+/** The next posting moment for a holiday: today's only if the posting time is still ahead. */
+export function upcoming(holiday: Holiday, business: { timezone: string; postingTime: string }, now = new Date()): { date: string; at: Date } {
+  let date = nextDate(holiday, todayIn(business.timezone, now))
+  if (zonedToUtc(date, business.postingTime, business.timezone) <= now) date = nextDate(holiday, addDays(date, 1))
+  return { date, at: zonedToUtc(date, business.postingTime, business.timezone) }
+}
+
 export async function setHolidays(db: Db, ctx: TenantContext, chosen: string[]): Promise<void> {
   const holidays = HOLIDAYS.map((h) => h.id).filter((id) => chosen.includes(id))
   await withTenant(db, ctx, async (tx) => {
@@ -85,9 +92,8 @@ export async function draftHolidays(
     const { business } = source
     if (business.stoppedAt) break
     if (!business.holidays.includes(holiday.id)) continue
-    const date = nextDate(holiday, todayIn(business.timezone, now))
-    const at = zonedToUtc(date, business.postingTime, business.timezone)
-    if (at <= now || date > addDays(todayIn(business.timezone, now), AHEAD_DAYS)) continue
+    const { date, at } = upcoming(holiday, business, now)
+    if (date > addDays(todayIn(business.timezone, now), AHEAD_DAYS)) continue
     const slotKey = `holiday:${holiday.id}:${date.slice(0, 4)}`
     const taken = await withTenant(db, ctx, (tx) =>
       tx.select({ id: posts.id }).from(posts).where(and(eq(posts.businessId, ctx.businessId), eq(posts.slotKey, slotKey))),

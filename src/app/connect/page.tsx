@@ -61,7 +61,7 @@ export default async function ConnectPage({ searchParams }: { searchParams: Prom
 
       {configured ? (
         <form action="/api/meta/start" method="post">
-          <p>We ask to see your Pages, read their posts, and publish posts you approve. We never ask for your Facebook password.</p>
+          <p>We ask to see your Pages (including those in your business portfolio), read their posts, and publish posts you approve. We never ask for your Facebook password.</p>
           <button type="submit">{connection ? 'Connect again' : 'Connect Facebook Page'}</button>
         </form>
       ) : (

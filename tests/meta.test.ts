@@ -44,7 +44,7 @@ describe('graph client', () => {
   test('asks only for the three posting permissions, with state', () => {
     const url = new URL(client(200, {}).loginUrl('st', 'http://localhost:3000/api/meta/callback', false))
     expect(url.origin + url.pathname).toBe('https://www.facebook.com/v27.0/dialog/oauth')
-    expect(url.searchParams.get('scope')).toBe('pages_show_list,pages_read_engagement,pages_manage_posts')
+    expect(url.searchParams.get('scope')).toBe('pages_show_list,pages_read_engagement,pages_manage_posts,business_management')
     expect(url.searchParams.get('state')).toBe('st')
   })
 

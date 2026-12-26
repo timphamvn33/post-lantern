@@ -13,7 +13,8 @@ export class MetaError extends Error {
 export type ManagedPage = { id: string; name: string; accessToken: string; tasks: string[] }
 export type RemotePost = { id: string; message: string; createdAt: Date }
 
-export const PUBLISH_SCOPES = ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts']
+// business_management: without it Facebook can leave out Pages that belong to a business portfolio.
+export const PUBLISH_SCOPES = ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts', 'business_management']
 export const INBOX_SCOPES = ['pages_manage_metadata', 'pages_manage_engagement', 'pages_read_user_content', 'pages_messaging']
 
 export interface MetaClient {

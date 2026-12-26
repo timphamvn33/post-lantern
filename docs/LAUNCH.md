@@ -45,7 +45,8 @@ In the app dashboard enter:
 - Terms: `<APP_URL>/terms`
 - Data deletion request URL: `<APP_URL>/api/meta/data-deletion`
 
-Ask only for `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`.
+Ask only for `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`, `business_management`.
+The last one is for Pages in a business portfolio; drop it if connecting works without it.
 
 Screen recording: sign in, connect the Page through Facebook's dialog, add a post, publish it, show it
 on the Page, edit it, delete it. Give the reviewer a test sign-in that works without your email.

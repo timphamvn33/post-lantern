@@ -22,6 +22,13 @@ test('an owner sets up a business, and another cannot see its photo', async ({ p
   // Tone and time zone are set on the Posts page; there is no separate business page.
   await expect(page.getByRole('link', { name: 'Business', exact: true })).toHaveCount(0)
   const plan = page.locator('section', { has: page.getByRole('heading', { name: 'Add posts by schedule' }) })
+  // The fields and their button sit on one line.
+  const bottom = async (el: ReturnType<typeof plan.getByLabel>) => {
+    const box = (await el.boundingBox())!
+    return Math.round(box.y + box.height)
+  }
+  const save = await bottom(plan.getByRole('button', { name: 'Save', exact: true }))
+  expect([await bottom(plan.getByLabel('Time zone')), await bottom(plan.getByLabel('Tone'))]).toEqual([save, save])
   await plan.getByLabel('Tone').selectOption('playful')
   await plan.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByRole('status')).toHaveText('Saved.')

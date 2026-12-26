@@ -184,6 +184,9 @@ input[type='file'] { max-width: 100%; }
 
 /* A folded post: its date, a small picture and two lines of its words, ending in an ellipsis. */
 .row.add { align-items: end; }
+/* Without this the fields sit higher than the button beside them. */
+.row.add label { margin-bottom: 0; }
+.row.add select, .row.add input, .row.add button { height: 2.9rem; }
 .fold > summary h2 { margin-block: 0.75rem; }
 section:has(> .fold) { margin-block: 1rem; }
 a.share { display: inline-block; font-weight: 700; padding: 0.4rem 0; }

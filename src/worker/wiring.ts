@@ -1,4 +1,4 @@
-import { getWriter } from '@/ai'
+import { getIllustrator, getWriter } from '@/ai'
 import { billing, getSubscription, planAllows, PLANS, type PlanId } from '@/billing/billing'
 import type { Db } from '@/db/client'
 import { getEnv, tokenKey } from '@/env'
@@ -15,6 +15,7 @@ export function jobDeps(db: Db): JobDeps {
     meta,
     key: meta ? tokenKey(env) : null,
     writer: getWriter(env),
+    illustrator: getIllustrator(env),
     mailer: getMailer(),
     storage: localStorage(env.DATA_DIR),
     appUrl: env.APP_URL,

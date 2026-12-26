@@ -18,7 +18,7 @@ const PHOTO_REST_DAYS = 60
 /** Caps the AI cost one business can cause in a day. */
 const DAILY_AI_LIMIT = 40
 
-async function material(db: Db, ctx: TenantContext, at: Date) {
+export async function material(db: Db, ctx: TenantContext, at: Date) {
   return withTenant(db, ctx, async (tx) => {
     const [business] = await tx.select().from(businesses).where(eq(businesses.id, ctx.businessId))
     const rows = await tx.select().from(facts).where(eq(facts.businessId, ctx.businessId)).orderBy(asc(facts.createdAt))
@@ -63,13 +63,15 @@ async function nextPhoto(db: Db, storage: PhotoStorage, ctx: TenantContext, at: 
     }))
   })
   const rested = rows
+    // A holiday picture belongs to its holiday.
+    .filter((p) => !p.generated)
     .filter((p) => at.getTime() - p.lastUsed >= PHOTO_REST_DAYS * 86_400_000)
     .sort((a, b) => a.lastUsed - b.lastUsed)
   if (!rested[0]) return { id: null, data: null }
   return { id: rested[0].id, data: rested[0].kind === 'photo' ? await storage.get(rested[0].storageKey) : null }
 }
 
-async function compose(
+export async function compose(
   writer: Writer,
   source: Awaited<ReturnType<typeof material>>,
   input: { photo: Buffer | null; at: Date; note: string | null; topic: string | null },
@@ -91,7 +93,7 @@ async function compose(
 }
 
 /** Why this business cannot use the AI just now. Null means it may, and counts one use. */
-async function aiBlock(db: Db, ctx: TenantContext, now: Date): Promise<'no_consent' | 'ai_limit' | null> {
+export async function aiBlock(db: Db, ctx: TenantContext, now: Date): Promise<'no_consent' | 'ai_limit' | null> {
   if (!(await hasConsent(db, ctx, 'ai_processing'))) return 'no_consent'
   return (await allow(db, `draft:${ctx.businessId}`, DAILY_AI_LIMIT, 86_400_000, now)) ? null : 'ai_limit'
 }

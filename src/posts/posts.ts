@@ -77,7 +77,7 @@ async function ownPhotoId(db: Db, ctx: TenantContext, photoId: string | null | u
 
 export type NewPost = {
   note?: string | null
-  source: 'weekly' | 'now'
+  source: 'weekly' | 'now' | 'holiday'
   message: string
   scheduledAt: Date
   photoId?: string | null

@@ -7,11 +7,13 @@ import { getDb } from '@/db/client'
 import { getEnv } from '@/env'
 import { getConnection } from '@/meta/connect'
 import { listPhotos } from '@/photos/photos'
+import { HOLIDAYS, nextDate } from '@/posts/holidays'
 import { listPosts, postVersion, type Post } from '@/posts/posts'
+import { todayIn } from '@/facts/money'
 import { requireBusiness } from '@/web/current-user'
 import { Nav } from '../nav'
 import {
-  approve, removePhoto, saveSchedule, approveClean, cancel, changeOnPage, createNow, deleteOnPage, draftWeekNow, rewrite, save, sendNow, startAgain, stopAll,
+  anotherPicture, saveHolidays, approve, removePhoto, saveSchedule, approveClean, cancel, changeOnPage, createNow, deleteOnPage, draftWeekNow, rewrite, save, sendNow, startAgain, stopAll,
 } from './actions'
 import { AiSubmit } from './ai-submit'
 
@@ -56,6 +58,12 @@ const MESSAGES: Record<string, string> = {
   added_no_plan: 'Photo added. Choose a plan under Billing to have posts written.',
   added_no_ai: 'Photo added.',
   schedule_saved: 'Schedule saved.',
+  holidays_saved: 'Holidays saved. Each post is drafted a week before its day.',
+  holiday_drafted: 'Holidays saved, and a holiday post is waiting for you to check.',
+  holiday_picture: 'Google could not make the picture. AI pictures need billing turned on in Google AI Studio.',
+  holiday_text: 'The AI could not write the holiday post. Save your holidays again in a few minutes.',
+  holiday_no_consent: 'Holidays saved. To have posts drafted, agree to AI use under Account.',
+  holiday_ai_limit: 'Holidays saved. Today\'s AI limit is used up, so drafting will continue tomorrow.',
   schedule_days: 'Choose at least one posting day.',
   schedule_invalid: 'Check the posting time and time zone, then save again.',
   stopped: 'Posting is stopped. Nothing will be published.',
@@ -88,10 +96,16 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
   const expired = await listPosts(db, ctx, ['EXPIRED'], true)
   const { status, open: openId } = await searchParams
   const inUse = [...waiting, ...scheduled, ...published]
-  const unused = photos.filter((p) => !inUse.some((post) => post.photoId === p.id)).length
+  // Holiday pictures are for their own post: they are not offered for others.
+  const own = photos.filter((p) => !p.generated)
+  const generated = new Set(photos.filter((p) => p.generated).map((p) => p.id))
+  const unused = own.filter((p) => !inUse.some((post) => post.photoId === p.id)).length
   const when = new Intl.DateTimeFormat('en-US', {
     timeZone: profile!.timezone, weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit',
   })
+
+  const dayOf = (date: string) =>
+    new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' }).format(new Date(`${date}T12:00:00Z`))
 
   const videos = new Set(photos.filter((p) => p.kind === 'video').map((p) => p.id))
   const show = (mediaId: string, label: string) =>
@@ -129,6 +143,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
             <span className="excerpt">{post.message}</span>
           </span>
           {post.photoId && videos.has(post.photoId) && <span className="note">With a video</span>}
+          {post.photoId && generated.has(post.photoId) && <span className="note">AI picture</span>}
           {post.warnings.length > 0 && <span className="note">{post.warnings.length} to check</span>}
         </summary>
         {picture(post)}
@@ -168,6 +183,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
         {post.status !== 'UNKNOWN' && post.status !== 'PUBLISHING' && (
           <div className="row">
             <form action={rewrite}>{id(post)}<AiSubmit className="quiet">Write it again</AiSubmit></form>
+            {post.source === 'holiday' && <form action={anotherPicture}>{id(post)}<AiSubmit className="quiet">New picture</AiSubmit></form>}
             <form action={cancel}>{id(post)}<button type="submit" className="quiet">Remove</button></form>
           </div>
         )}
@@ -260,6 +276,25 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
       </section>
 
       <section>
+        <h2>Holiday posts</h2>
+        <form action={saveHolidays} key={profile!.holidays.join()}>
+          <p className="note">
+            A week before each holiday you tick, the AI makes a picture and writes a post for you to approve.
+            Each picture costs about 3 cents on your Google account.
+          </p>
+          <fieldset className="days">
+            <legend>Holidays</legend>
+            {HOLIDAYS.map((h) => (
+              <label key={h.id}>
+                <input type="checkbox" name="holiday" value={h.id} defaultChecked={profile!.holidays.includes(h.id)} /> {h.name}, {dayOf(nextDate(h, todayIn(profile!.timezone, new Date())))}
+              </label>
+            ))}
+          </fieldset>
+          <AiSubmit>Save holidays</AiSubmit>
+        </form>
+      </section>
+
+      <section>
         <h2>Photos and videos</h2>
         {unused < profile!.postingDays.length && (
           <p>{unused === 0 ? 'No unused photos or videos are left.' : `Only ${unused} unused photo(s) or video(s) left.`} Add more for next week.</p>
@@ -279,7 +314,8 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
         <ul className="grid">
           {photos.map((p) => (
             <li key={p.id}>
-              {show(p.id, p.kind === 'video' ? 'Uploaded video' : 'Uploaded photo')}
+              {show(p.id, p.kind === 'video' ? 'Uploaded video' : p.generated ? 'AI picture' : 'Uploaded photo')}
+              {p.generated && <span className="note">AI picture</span>}
               <form action={removePhoto}>
                 <input type="hidden" name="id" value={p.id} />
                 <button type="submit" className="quiet">Delete</button>
@@ -295,10 +331,10 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
           <label>Your words, or notes for the AI<textarea name="message" rows={3} maxLength={2000} placeholder="Leave empty and the AI writes about the photo you choose." /></label>
           <label>
             Photo or video
-            <select name="photoId" key={photos[0]?.id ?? ''} defaultValue={photos[0]?.id ?? ''}>
+            <select name="photoId" key={own[0]?.id ?? ''} defaultValue={own[0]?.id ?? ''}>
               <option value="">None</option>
-              {photos.map((p, i) => (
-                <option key={p.id} value={p.id}>{p.kind === 'video' ? 'Video' : 'Photo'} {photos.length - i}, added {when.format(p.createdAt)}</option>
+              {own.map((p, i) => (
+                <option key={p.id} value={p.id}>{p.kind === 'video' ? 'Video' : 'Photo'} {own.length - i}, added {when.format(p.createdAt)}</option>
               ))}
             </select>
           </label>

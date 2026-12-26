@@ -44,6 +44,8 @@ export const businesses = pgTable('businesses', {
   postingDays: integer('posting_days').array().notNull().default([1, 3, 5]),
   postingTime: text('posting_time').notNull().default('10:00'),
   stoppedAt: time('stopped_at'),
+  /** IDs of the holidays the owner wants a post for. */
+  holidays: text('holidays').array().notNull().default([]),
   autoReply: boolean('auto_reply').notNull().default(false),
   createdAt: createdAt(),
 })
@@ -98,6 +100,8 @@ export const photos = pgTable(
     height: integer('height').notNull(),
     bytes: integer('bytes').notNull(),
     rightsConfirmedAt: time('rights_confirmed_at').notNull(),
+    // Made by the AI for a holiday post, so weekly posts leave it alone.
+    generated: boolean('generated').notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [unique('photos_business_sha').on(t.businessId, t.sha256)],

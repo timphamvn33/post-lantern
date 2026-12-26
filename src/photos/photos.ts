@@ -22,7 +22,7 @@ export async function addPhoto(
   db: Db,
   storage: PhotoStorage,
   ctx: TenantContext,
-  input: { data: Buffer; rightsConfirmed: boolean },
+  input: { data: Buffer; rightsConfirmed: boolean; generated?: boolean },
 ): Promise<AddPhotoResult> {
   if (!input.rightsConfirmed) return { ok: false, reason: 'rights' }
   const video = isVideo(input.data) ? processVideo(input.data) : null
@@ -55,6 +55,7 @@ export async function addPhoto(
         height: image.height,
         bytes: image.data.length,
         rightsConfirmedAt: new Date(),
+        generated: input.generated ?? false,
       })
       .returning({ id: photos.id })
     await audit(tx, { ...ctx, action: 'photo.added', targetId: row.id })

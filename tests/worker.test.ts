@@ -3,13 +3,15 @@ import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { beforeEach, describe, expect, test } from 'vitest'
-import { fakeWriter } from '@/ai/fake'
+import { fakeIllustrator, fakeWriter } from '@/ai/fake'
+import { PictureError } from '@/ai/picture'
 import type { Db } from '@/db/client'
 import type { TenantContext } from '@/db/tenant'
 import type { Mailer } from '@/mail/mailer'
 import { choosePage, finishLogin } from '@/meta/connect'
 import { fakeMeta, type FakeMeta } from '@/meta/fake'
 import { localStorage } from '@/photos/storage'
+import { setHolidays } from '@/posts/holidays'
 import { approveAll, listPosts, stopPosting } from '@/posts/posts'
 import { runJobs, type JobDeps } from '@/worker/jobs'
 import { createTestDb } from '../test/helpers/db'
@@ -109,5 +111,26 @@ describe('the worker', () => {
     await connect()
     await runJobs(db, { ...deps, allowed: async () => false }, saturday)
     expect(await waiting()).toHaveLength(0)
+  })
+})
+
+describe('holiday posts', () => {
+  test('the worker drafts a ticked holiday that is near, and tells the owner once', async () => {
+    await connect()
+    await setHolidays(db, a, ['new_year'])
+    const withPictures = { ...deps, illustrator: fakeIllustrator() }
+    await runJobs(db, withPictures, saturday)
+    await runJobs(db, withPictures, saturday)
+    expect((await waiting()).filter((p) => p.source === 'holiday')).toHaveLength(1)
+    expect(subjects().filter((s) => s === 'Your holiday post is ready to review')).toHaveLength(1)
+    expect(meta.state.posts).toHaveLength(0)
+  })
+
+  test('says so when the picture cannot be made', async () => {
+    await connect()
+    await setHolidays(db, a, ['new_year'])
+    const broken = { picture: async () => { throw new PictureError() } }
+    await runJobs(db, { ...deps, illustrator: broken, log: () => {} }, saturday)
+    expect(subjects()).toContain('A holiday post could not be made')
   })
 })

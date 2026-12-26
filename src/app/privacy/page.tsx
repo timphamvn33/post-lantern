@@ -7,7 +7,7 @@ export default function PrivacyPage() {
   return (
     <main>
       <h1>Privacy policy</h1>
-      <p>Last updated December 24, 2026.</p>
+      <p>Last updated December 25, 2026.</p>
       <h2>What we collect</h2>
       <ul>
         <li>Your email address, used to sign you in and to send you reminders.</li>
@@ -20,7 +20,7 @@ export default function PrivacyPage() {
       <p>To write drafts, publish the posts you approve, draft replies, and run your account. We do not sell your data and do not use it for advertising.</p>
       <h2>Who receives it</h2>
       <ul>
-        <li>Google, our AI provider (Gemini), receives business details, offers, photos, and (with the inbox) comment and message text, to write drafts. Google keeps them for a limited time to detect misuse. On Google&apos;s free service, Google may also use them to improve its products and people at Google may read them; on its paid service it does not. You agree to this first and can withdraw it under Account.</li>
+        <li>Google, our AI provider (Gemini), receives business details, offers, photos, and (with the inbox) comment and message text, to write drafts. For holiday posts it also receives your type of business, to make a picture. Google keeps them for a limited time to detect misuse. On Google&apos;s free service, Google may also use them to improve its products and people at Google may read them; on its paid service it does not. You agree to this first and can withdraw it under Account.</li>
         <li>Meta (Facebook) receives the posts and replies you approve.</li>
         <li>Our email, payment and hosting providers, only to run the service. Data is stored in the United States.</li>
       </ul>

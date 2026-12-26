@@ -2,6 +2,7 @@ import { explain } from '@/db/errors'
 import { eq } from 'drizzle-orm'
 import { purgeExpired } from '@/account/account'
 import { allow } from '@/auth/rate-limit'
+import type { Illustrator } from '@/ai/picture'
 import type { Writer } from '@/ai/writer'
 import type { Db } from '@/db/client'
 import { businesses, memberships, notices, pageConnections, users } from '@/db/schema'
@@ -12,6 +13,7 @@ import type { Mailer } from '@/mail/mailer'
 import type { MetaClient } from '@/meta/client'
 import type { PhotoStorage } from '@/photos/storage'
 import { draftSlots } from '@/posts/draft'
+import { draftHolidays } from '@/posts/holidays'
 import { listPosts } from '@/posts/posts'
 import { expirePosts, publishPost, recoverUnknown } from '@/posts/publish'
 import { addDays, mondayOf, slotsBetween, weekdayOf } from '@/posts/time'
@@ -20,6 +22,7 @@ export type JobDeps = {
   /** Null when Facebook or the AI is not configured: that part is skipped. */
   meta: MetaClient | null
   writer: Writer | null
+  illustrator?: Illustrator | null
   key: Buffer | null
   mailer: Mailer
   storage: PhotoStorage
@@ -88,6 +91,24 @@ async function weekly(db: Db, deps: JobDeps, { ctx, email }: Owner, now: Date): 
   }
 }
 
+async function holidays(db: Db, deps: JobDeps, { ctx, email }: Owner, now: Date): Promise<void> {
+  if (!deps.writer || !deps.illustrator) return
+  // At most once an hour, so a failing picture is not asked for over and over.
+  if (!(await allow(db, `holiday:${ctx.businessId}`, 1, 3_600_000, now))) return
+  const made = await draftHolidays(db, { writer: deps.writer, illustrator: deps.illustrator, storage: deps.storage }, ctx, now)
+  const day = now.toISOString().slice(0, 10)
+  if (made.created) {
+    await once(db, ctx, 'holiday', day, () =>
+      deps.mailer.send(email, 'Your holiday post is ready to review', `Nothing is published until you approve it:\n${deps.appUrl}/posts`),
+    )
+  }
+  if (made.problem === 'picture' || made.problem === 'text') {
+    await once(db, ctx, 'holiday_failed', day, () =>
+      deps.mailer.send(email, 'A holiday post could not be made', `You can try again from your Posts page:\n${deps.appUrl}/posts`),
+    )
+  }
+}
+
 async function remind(db: Db, deps: JobDeps, { ctx, email }: Owner, now: Date): Promise<void> {
   const waiting = await listPosts(db, ctx, ['PENDING_APPROVAL', 'HELD'])
   const soon = waiting.find(
@@ -147,6 +168,7 @@ async function content(db: Db, deps: JobDeps, owner: Owner, clock: () => Date): 
     await processInbox(db, { meta: deps.meta, key: deps.key, writer: deps.writer }, ctx, clock())
   }
   await weekly(db, deps, owner, clock())
+  await holidays(db, deps, owner, clock())
   await remind(db, deps, owner, clock())
 }
 

@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { hasConsent } from '@/business/consent'
-import { getWriter } from '@/ai'
+import { getIllustrator, getWriter } from '@/ai'
 import { billing, getSubscription, planAllows, PLANS, type PlanId } from '@/billing/billing'
 import { getDb } from '@/db/client'
 import { getEnv } from '@/env'
@@ -13,6 +13,7 @@ import { deletePhoto } from '@/photos/photos'
 import { localStorage } from '@/photos/storage'
 import { getProfile, updateSchedule } from '@/business/profile'
 import { draftSlots, rewritePost, writeNow } from '@/posts/draft'
+import { draftHolidays, newPicture, setHolidays } from '@/posts/holidays'
 import { approveAll, approvePost, cancelPost, editPost, startPosting, stopPosting } from '@/posts/posts'
 import { editPublished, publishNow, removePublished } from '@/posts/publish'
 import { slotsBetween } from '@/posts/time'
@@ -48,6 +49,29 @@ export async function saveSchedule(form: FormData) {
     postingTime: field(form, 'postingTime'),
   })
   done(result.ok ? 'schedule_saved' : result.errors.postingDays ? 'schedule_days' : 'schedule_invalid')
+}
+
+/** Saves the ticks and, when one of those holidays is near, drafts its post straight away. */
+export async function saveHolidays(form: FormData) {
+  const ctx = await requireBusiness()
+  const db = getDb()
+  await setHolidays(db, ctx, form.getAll('holiday').map(String))
+  const writer = getWriter()
+  const illustrator = getIllustrator()
+  if (!writer || !illustrator || (await planMissing(ctx))) done('holidays_saved')
+  const made = await draftHolidays(db, { writer: writer!, illustrator: illustrator!, storage: storage() }, ctx)
+  done(made.problem ? `holiday_${made.problem}` : made.created ? 'holiday_drafted' : 'holidays_saved')
+}
+
+export async function anotherPicture(form: FormData) {
+  const ctx = await requireBusiness()
+  const id = field(form, 'id')
+  const illustrator = getIllustrator()
+  if (!illustrator) done('no_ai', id)
+  if (!(await hasConsent(getDb(), ctx, 'ai_processing'))) done('no_consent', id)
+  if (await planMissing(ctx)) done('no_plan', id)
+  const ok = await newPicture(getDb(), { illustrator: illustrator!, storage: storage() }, ctx, id)
+  done(ok ? 'saved' : 'holiday_picture', id)
 }
 
 export async function createNow(form: FormData) {

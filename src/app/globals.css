@@ -211,9 +211,9 @@ table.plan .day { min-height: 0; margin: 0; padding: 0; border: 0; background: n
 table.plan .slot { width: 100%; min-width: 3.4rem; min-height: 2.2rem; margin: 0; padding: 0.2rem 0.3rem; font-size: 0.75rem; font-weight: 600; color: var(--ink); background: var(--card); border-color: var(--line); }
 table.plan .slot:hover:enabled { border-color: var(--accent); }
 table.plan .slot[data-state='planned'] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, var(--card)); }
-table.plan .slot[data-state='waiting'] { border-color: #b26a00; background: color-mix(in srgb, #e09000 28%, var(--card)); }
-table.plan .slot[data-state='approved'] { border-color: var(--fill); background: var(--fill); color: var(--on-accent); }
-table.plan .slot[data-state='posted'] { border-color: #1a7f37; background: color-mix(in srgb, #2da44e 30%, var(--card)); }
+table.plan .slot[data-state='waiting'] { border-color: #b08900; background: color-mix(in srgb, #ffd60a 45%, var(--card)); }
+table.plan .slot[data-state='approved'] { border-color: #1a7f37; background: color-mix(in srgb, #2da44e 40%, var(--card)); }
+table.plan .slot[data-state='posted'] { border-color: var(--line); background: color-mix(in srgb, var(--ink) 14%, var(--card)); }
 table.plan .slot[data-state='problem'], table.plan .slot[data-state='missed'] { border-color: #c62828; background: color-mix(in srgb, #e53935 28%, var(--card)); }
 table.plan .slot[draggable='true'] { cursor: grab; }
 table.plan .slot[data-writing] { border-style: dashed; animation: writing 1.2s ease-in-out infinite alternate; }
@@ -234,3 +234,15 @@ dialog.planner > .row { justify-content: space-between; margin-top: 0; }
   table.plan tr[data-picked] td { display: flex; align-items: center; gap: 0.6rem; margin: 3px 0 3px 2rem; }
   table.plan tr[data-picked] td::before { content: attr(data-hour); width: 3rem; }
 }
+
+/* Waiting is yellow and scheduled is green, in the day table and on the cards. */
+table.review { width: 100%; max-width: 44rem; margin: 0.8rem 0; border-collapse: collapse; font-size: 0.85rem; }
+table.review th, table.review td { padding: 0.3rem 0.4rem; border-bottom: 1px solid var(--line); text-align: left; }
+table.review tbody th { white-space: nowrap; font-weight: 600; }
+table.times { border-collapse: separate; border-spacing: 4px; font-size: 0.8rem; }
+button.cluster { min-height: 2.2rem; margin: 0; padding: 0.25rem 0.6rem; font-size: 0.8rem; font-weight: 600; color: var(--ink); }
+button.cluster[data-state='waiting'] { border-color: #b08900; background: color-mix(in srgb, #ffd60a 45%, var(--card)); }
+button.cluster[data-state='approved'] { border-color: #1a7f37; background: color-mix(in srgb, #2da44e 40%, var(--card)); }
+button.cluster[aria-pressed='true'] { outline: 3px solid var(--accent); }
+li.card[data-state='PENDING_APPROVAL'], li.card[data-state='HELD'] { border-color: #b08900; background: color-mix(in srgb, #ffd60a 16%, var(--card)); }
+li.card[data-state='APPROVED'] { border-color: #1a7f37; background: color-mix(in srgb, #2da44e 16%, var(--card)); }

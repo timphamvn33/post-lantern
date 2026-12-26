@@ -25,7 +25,7 @@ test('uploading a photo gets a draft written for it, which waits for approval', 
   await openSections(page)
   await choose()
 
-  await expect(page.getByRole('status')).toHaveText('Photo added and a draft written. Read it under Waiting for you.')
+  await expect(page.getByRole('status')).toHaveText('Photo added and a draft written. Read it under Approve and schedule.')
   await openSections(page)
   await expect(page.locator('li.card textarea')).toHaveValue(/\[Sample draft\]/)
   await expect(page.locator('li.card summary .excerpt')).toContainText('[Sample draft]')

@@ -9,7 +9,7 @@ import type { Db } from '@/db/client'
 import { posts } from '@/db/schema'
 import type { TenantContext } from '@/db/tenant'
 import { localStorage, type PhotoStorage } from '@/photos/storage'
-import { claimStale, movePlanned, planWindow, reminders, savePlanned, sendPlan, setAutoApprove, weekCounts, writePlanned } from '@/posts/plan'
+import { approvePlanned, claimStale, movePlanned, planWindow, reminders, savePlanned, sendPlan, setAutoApprove, weekCounts, writePlanned } from '@/posts/plan'
 import { approvePost, cancelPost, editPost, getPost, listPosts, movedTo } from '@/posts/posts'
 import { expirePosts } from '@/posts/publish'
 import { createTestDb } from '../test/helpers/db'
@@ -239,5 +239,47 @@ describe('dragging a box', () => {
     await send()
     await approvePost(db, a, one.id, {}, now)
     expect(await move(one.id, '2026-12-31', 9)).toEqual({ ok: false, reason: 'not_found' })
+  })
+})
+
+describe('approving from the day table', () => {
+  const sent = async () => {
+    const post = await planned()
+    await send()
+    return (await getPost(db, a, post.id))!
+  }
+  const approve = (post: { id: string; message: string }, change: Partial<Parameters<typeof approvePlanned>[2]> = {}) =>
+    approvePlanned(db, a, { id: post.id, date: '2026-12-29', time: '09:00', days: 7, text: post.message, photoId: null, ...change }, {}, now)
+
+  test('approves it as it is', async () => {
+    const post = await sent()
+    expect(await approve(post)).toBe('approved')
+    expect(await status(post.id)).toBe('APPROVED')
+  })
+
+  test('takes a new time and new words with the approval', async () => {
+    const post = await sent()
+    expect(await approve(post, { date: '2026-12-31', time: '15:30', text: 'Other words' })).toBe('approved')
+    expect(await getPost(db, a, post.id)).toMatchObject({ status: 'APPROVED', message: 'Other words', scheduledAt: new Date('2026-12-31T20:30:00Z') })
+  })
+
+  test('asks again when the change raises a new warning', async () => {
+    const post = await sent()
+    expect(await approve(post, { text: 'Loaves only $1!', acknowledged: true })).toBe('needs_decision')
+    expect(await status(post.id)).toBe('PENDING_APPROVAL')
+  })
+
+  test('refuses a post that changed since it was opened, or a full hour', async () => {
+    const post = await sent()
+    expect(await approve(post, { version: 'stale' })).toBe('changed')
+    await planned({ date: '2026-12-30' })
+    expect(await approve(post, { date: '2026-12-30' })).toBe('plan_taken')
+    expect(await status(post.id)).toBe('PENDING_APPROVAL')
+  })
+
+  test('a time with seconds in it does not count as moved', async () => {
+    const post = await sent()
+    await db.update(posts).set({ scheduledAt: new Date('2026-12-28T13:30:40Z') }).where(eq(posts.id, post.id))
+    expect(await approve(post, { date: '2026-12-28', time: '08:30' })).toBe('approved')
   })
 })

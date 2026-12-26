@@ -8,7 +8,7 @@ import { todayIn } from '@/facts/money'
 import type { PhotoStorage } from '@/photos/storage'
 import { aiBlock, compose, material } from './draft'
 import { HOLIDAYS } from './holidays'
-import { approvePost, createPost, editPost, getPost, OPEN_STATES, sendDraft, type Post } from './posts'
+import { approvePost, createPost, editPost, getPost, OPEN_STATES, postVersion, sendDraft, type Post } from './posts'
 import { addDays, mondayOf, timeIn, zonedToUtc } from './time'
 
 /** One week, two weeks or a month. */
@@ -98,7 +98,9 @@ export async function savePlanned(
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(input.time)) return no('time')
   const at = zonedToUtc(input.date, input.time, timezone)
   // A box left as it was keeps its time, even if that has just passed.
-  const moved = !before || at.getTime() !== before.scheduledAt.getTime()
+  // Compared to the minute, which is all the owner can set.
+  const minute = (d: Date) => Math.floor(d.getTime() / 60_000)
+  const moved = !before || minute(at) !== minute(before.scheduledAt)
   if (moved && at <= now) return no('past')
 
   const hour = input.time.slice(0, 2)
@@ -191,6 +193,30 @@ export async function claimStale(db: Db, ctx: TenantContext, now = new Date()): 
       .returning({ id: posts.id }),
   )
   return rows.map((r) => r.id)
+}
+
+/** "Approve" in the pop-up: what is on screen is saved first, then approved. Returns a status word. */
+export async function approvePlanned(
+  db: Db,
+  ctx: TenantContext,
+  input: Omit<PlanInput, 'useAi' | 'id'> & { id: string; version?: string; acknowledged?: boolean },
+  options: { limit?: number } = {},
+  now = new Date(),
+): Promise<string> {
+  const before = await getPost(db, ctx, input.id)
+  if (!before) return 'not_found'
+  if (input.version !== undefined && input.version !== postVersion(before)) return 'changed'
+  const { timezone } = await businessOf(db, ctx)
+  const same =
+    input.date === todayIn(timezone, before.scheduledAt) && input.time === timeIn(timezone, before.scheduledAt) &&
+    input.text.trim() === before.message.trim() && (input.photoId || null) === before.photoId
+  if (same) return approvePost(db, ctx, input.id, { acknowledged: input.acknowledged }, now)
+  const saved = await savePlanned(db, { writer: null }, ctx, { ...input, useAi: false }, options, now)
+  if (!saved.ok) return `plan_${saved.reason}`
+  // The tick was for the warnings that were on screen, not for ones the changes raise.
+  const seen = new Set(before.warnings.map((w) => w.text))
+  const acknowledged = input.acknowledged && saved.post.warnings.every((w) => seen.has(w.text))
+  return approvePost(db, ctx, input.id, { acknowledged }, now)
 }
 
 /** A box dragged to another hour. The post keeps its words, picture and minutes. */

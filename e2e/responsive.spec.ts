@@ -25,7 +25,7 @@ test('pages spread out on a big screen and fit a small phone', async ({ page }) 
     await openSections(page)
   }
   await page.getByRole('button', { name: 'Send the plan' }).click()
-  await expect(page.getByRole('status')).toContainText('Your plan is under Waiting for you')
+  await expect(page.getByRole('status')).toContainText('Your plan is under Approve and schedule')
   await openSections(page)
 
   await page.setViewportSize({ width: 1440, height: 900 })

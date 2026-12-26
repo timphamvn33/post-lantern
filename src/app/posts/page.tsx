@@ -13,7 +13,7 @@ import { requireBusiness } from '@/web/current-user'
 import { Nav } from '../nav'
 import {
   anotherPicture, saveHolidays, approve, removePhoto, approveClean, cancel, changeOnPage, deleteOnPage, rewrite, save,
-  moveBox, removePlanned, saveAutoApprove, saveSettings, sendNow, sendThePlan, startAgain, stopAll,
+  approveBox, moveBox, removePlanned, saveAutoApprove, saveSettings, sendNow, sendThePlan, startAgain, stopAll,
 } from './actions'
 import { AiSubmit } from './ai-submit'
 import { ShareButton } from './share-button'
@@ -22,14 +22,16 @@ import { todayIn } from '@/facts/money'
 import { postsPerWeek } from '@/billing/billing'
 import { PLAN_DAYS, planWindow, reminderFor, reminders, weekCounts } from '@/posts/plan'
 import { mondayOf, timeIn } from '@/posts/time'
-import { PlanTable, type Box } from './plan-table'
+import { PlanTable } from './plan-table'
+import type { Box } from './post-editor'
+import { ReviewTable } from './review-table'
 
 const MESSAGES: Record<string, string> = {
   planned: 'Saved in your plan. Press "Send the plan" when you are ready.',
   writing: 'Saved. The AI is writing it now, and you can carry on.',
   moved: 'Moved.',
   not_ready: 'Not sent yet: a post is still being written, or the AI could not write it. Open that box.',
-  sent: 'Your plan is under Waiting for you. Approve each post when you are happy.',
+  sent: 'Your plan is under Approve and schedule. Approve each post when you are happy.',
   sent_approved: 'Your plan is sent. Posts with nothing to check are approved; any others are waiting for you.',
   nothing_to_send: 'There is nothing to send. Fill a box in a ticked day first.',
   auto_on: 'From now on, plans you send are posted without asking. Posts with warnings still wait for you.',
@@ -77,7 +79,7 @@ const MESSAGES: Record<string, string> = {
   no_consent: 'To use the AI writer, open Account and click "I agree" first.',
   ai_limit: 'You have used all the AI drafts for today. Try again tomorrow, or write the post yourself.',
   ai_failed: 'The AI could not write this one. Try again or write it yourself.',
-  added_drafted: 'Photo added and a draft written. Read it under Waiting for you.',
+  added_drafted: 'Photo added and a draft written. Read it under Approve and schedule.',
   added_ai_failed: 'Photo added. The AI could not write a post just now: fill a box in the table to try again.',
   added_no_consent: 'Photo added. To have the AI write posts, open Account and click "I agree".',
   added_ai_limit: 'Photo added. You have used all the AI drafts for today.',
@@ -146,9 +148,13 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
       state,
       message: post.message,
       photoId: post.photoId,
+      warnings: post.warnings.map((w) => w.text),
+      version: postVersion(post),
       editable: state === 'planned' || state === 'waiting' || state === 'approved',
     })),
   )
+  const planDays = month.map((date) => ({ date, label: label(date), reminder: reminderFor(date) }))
+  const media = own.map((p, i) => ({ id: p.id, label: `${p.kind === 'video' ? 'Video' : 'Photo'} ${own.length - i}, added ${when.format(p.createdAt)}` }))
   const [limit, counts, due] = await Promise.all([postsPerWeek(db, ctx), weekCounts(db, ctx), reminders(db, ctx)])
   const approvedOnce = [...scheduled, ...published, ...expired].some((post) => post.approvedAt)
   // A section the last action spoke about is opened, so the result is in view.
@@ -180,7 +186,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
 
   /** A post folded up to its first two lines. Opening it shows everything that can be done with it. */
   const card = (post: Post, body: ReactNode, at = post.scheduledAt, open = false) => (
-    <li key={post.id} className="card">
+    <li key={post.id} className="card" data-state={post.status}>
       <details open={open || post.id === openId || undefined}>
         <summary>
           {head(post, at)}
@@ -311,9 +317,9 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
           </p>
         )}
         <PlanTable
-          days={month.map((date) => ({ date, label: label(date), reminder: reminderFor(date) }))}
+          days={planDays}
           boxes={boxes}
-          media={own.map((p, i) => ({ id: p.id, label: `${p.kind === 'video' ? 'Video' : 'Photo'} ${own.length - i}, added ${when.format(p.createdAt)}` }))}
+          media={media}
           today={today}
           now={time}
           ai={getWriter() !== null}
@@ -324,7 +330,17 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
         />
       </Section>
 
-      <Section name="waiting" title={`Waiting for you (${waiting.length})`} startOpen>
+      <Section name="waiting" title={`Approve and schedule (${waiting.length} waiting)`} startOpen>
+        <ReviewTable
+          days={planDays}
+          boxes={boxes}
+          media={media}
+          today={today}
+          ai={getWriter() !== null}
+          messages={MESSAGES}
+          approve={approveBox}
+          remove={removePlanned}
+        />
         <div className="row">
           {waiting.some((p) => p.warnings.length === 0) && (
             <form action={approveClean}>
@@ -336,17 +352,17 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
           )}
         </div>
         <ul className="cards">{waiting.map((post) => editor(post))}</ul>
+        {scheduled.length > 0 && (
+          <div id="scheduled">
+            <h3>Approved and scheduled</h3>
+            <ul className="cards">{scheduled.map((post) => editor(post))}</ul>
+          </div>
+        )}
       </Section>
 
       {problems.length > 0 && (
         <Section name="attention" title="Needs attention" startOpen>
           <ul className="cards">{problems.map((post) => editor(post, true))}</ul>
-        </Section>
-      )}
-
-      {scheduled.length > 0 && (
-        <Section name="scheduled" title="Approved and scheduled" show={scheduled.some((p) => p.id === openId)}>
-          <ul className="cards">{scheduled.map((post) => editor(post))}</ul>
         </Section>
       )}
 

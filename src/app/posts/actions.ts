@@ -15,7 +15,7 @@ import { rewritePost } from '@/posts/draft'
 import { draftHolidays, newPicture, setHolidays } from '@/posts/holidays'
 import { approveAll, approvePost, cancelPost, editPost, getPost, movedTo, startPosting, stopPosting } from '@/posts/posts'
 import { editPublished, publishNow, removePublished } from '@/posts/publish'
-import { movePlanned, sendPlan, setAutoApprove } from '@/posts/plan'
+import { approvePlanned, movePlanned, sendPlan, setAutoApprove } from '@/posts/plan'
 import { requireBusiness } from '@/web/current-user'
 import { publishDeps } from '@/web/deps'
 
@@ -61,6 +61,23 @@ export async function sendThePlan(form: FormData): Promise<string> {
   revalidatePath('/posts')
   if (!result.sent) return result.unready ? 'not_ready' : 'nothing_to_send'
   return result.approved ? 'sent_approved' : 'sent'
+}
+
+export async function approveBox(form: FormData): Promise<string> {
+  const ctx = await requireBusiness()
+  const db = getDb()
+  const result = await approvePlanned(db, ctx, {
+    id: field(form, 'id'),
+    date: field(form, 'date'),
+    time: field(form, 'time'),
+    days: Number(field(form, 'days')),
+    text: message(form),
+    photoId: field(form, 'photoId') || null,
+    version: field(form, 'version'),
+    acknowledged: form.get('acknowledged') === 'on',
+  }, { limit: await postsPerWeek(db, ctx) })
+  revalidatePath('/posts')
+  return result
 }
 
 export async function removePlanned(id: string): Promise<string> {

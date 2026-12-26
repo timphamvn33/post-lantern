@@ -145,3 +145,9 @@ async function cancelSubscriptionQuery(db: Db, api: StripeApi, businessId: strin
   }
 }
 export const cancelSubscription = safely(cancelSubscriptionQuery)
+
+/** The most posts the plan takes in a week. Undefined when nothing is charged. */
+export async function postsPerWeek(db: Db, ctx: TenantContext): Promise<number | undefined> {
+  if (!billing()) return undefined
+  return PLANS[((await getSubscription(db, ctx))?.plan ?? 'starter') as PlanId].postsPerWeek
+}

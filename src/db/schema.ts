@@ -46,6 +46,8 @@ export const businesses = pgTable('businesses', {
   stoppedAt: time('stopped_at'),
   /** IDs of the holidays the owner wants a post for. */
   holidays: text('holidays').array().notNull().default([]),
+  /** The owner chose to have sent plans approved without being asked. */
+  autoApprove: boolean('auto_approve').notNull().default(false),
   autoReply: boolean('auto_reply').notNull().default(false),
   createdAt: createdAt(),
 })

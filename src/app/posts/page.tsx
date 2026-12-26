@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import type { ReactNode } from 'react'
 import { getProfile } from '@/business/profile'
-import { DAY_NAMES, TONES, US_TIMEZONES } from '@/business/options'
+import { TONES, US_TIMEZONES } from '@/business/options'
 import { getWriter } from '@/ai'
 import { getDb } from '@/db/client'
 import { getEnv } from '@/env'
@@ -12,18 +12,38 @@ import { listPosts, postVersion, type Post } from '@/posts/posts'
 import { requireBusiness } from '@/web/current-user'
 import { Nav } from '../nav'
 import {
-  anotherPicture, saveHolidays, approve, removePhoto, saveSchedule, approveClean, cancel, changeOnPage, createNow, deleteOnPage, draftWeekNow, rewrite, save, sendNow, startAgain, stopAll,
+  anotherPicture, saveHolidays, approve, removePhoto, approveClean, cancel, changeOnPage, deleteOnPage, rewrite, save,
+  saveAutoApprove, saveSettings, sendNow, sendThePlan, startAgain, stopAll,
 } from './actions'
 import { AiSubmit } from './ai-submit'
 import { ShareButton } from './share-button'
 import { Section } from './section'
 import { todayIn } from '@/facts/money'
-import { nextFreeDate } from '@/posts/draft'
+import { postsPerWeek } from '@/billing/billing'
+import { PLAN_DAYS, planWindow, reminderFor, reminders, weekCounts } from '@/posts/plan'
+import { mondayOf, timeIn } from '@/posts/time'
+import { PlanTable, type Box } from './plan-table'
 
 const MESSAGES: Record<string, string> = {
-  created: 'Draft added. Approve it when you are happy.',
-  drafted: 'New drafts are ready.',
-  nothing_to_draft: 'There is nothing new to draft for the coming week.',
+  planned: 'Saved in your plan. Press "Send the plan" when you are ready.',
+  sent: 'Your plan is under Waiting for you. Approve each post when you are happy.',
+  sent_approved: 'Your plan is sent. Posts with nothing to check are approved; any others are waiting for you.',
+  nothing_to_send: 'There is nothing to send. Fill a box in a ticked day first.',
+  auto_on: 'From now on, plans you send are posted without asking. Posts with warnings still wait for you.',
+  auto_off: 'You will be asked to approve each post again. Posts already approved stay approved.',
+  plan_window: 'Choose a date in the period on screen.',
+  plan_time: 'Choose a time.',
+  plan_past: 'That time has passed. Choose a later one.',
+  plan_empty: 'Write something, or let the AI write it.',
+  plan_taken: 'That hour already has a post.',
+  plan_week_full: 'Your plan has no posts left for that week.',
+  plan_not_found: 'That post can no longer be changed.',
+  plan_no_ai: 'No AI writer is set up. Write the post yourself.',
+  plan_no_consent: 'To use the AI writer, open Account and click "I agree" first.',
+  plan_ai_limit: 'You have used all the AI drafts for today. Try again tomorrow, or write the post yourself.',
+  plan_ai_failed: 'The AI could not write this one. Try again or write it yourself.',
+  settings_saved: 'Saved.',
+  settings_invalid: 'Check the tone and time zone, then save again.',
   approved: 'Approved.',
   needs_decision: 'Read the warnings, then tick the box to approve.',
   held: 'This post has no text or is too long. Change the words.',
@@ -38,7 +58,6 @@ const MESSAGES: Record<string, string> = {
   heic: 'iPhone HEIC photos are not supported yet. On your iPhone choose Settings, Camera, Formats, Most Compatible, or send a JPEG.',
   rate_limited: 'Too many uploads. Try again in an hour.',
   too_late: 'Its time has passed.',
-  date: 'Choose today or a later day.',
   bad_date: 'Choose today or a later day.',
   saved: 'Saved. It needs approval again.',
   cancelled: 'Removed.',
@@ -51,26 +70,22 @@ const MESSAGES: Record<string, string> = {
   updated_on_page: 'Updated on your Page.',
   deleted_on_page: 'Deleted from your Page.',
   no_connection: 'Connect your Facebook Page first.',
-  empty: 'Write something first.',
   no_ai: 'No AI writer is set up. Untick the box and write the post yourself.',
   no_consent: 'To use the AI writer, open Account and click "I agree" first.',
   ai_limit: 'You have used all the AI drafts for today. Try again tomorrow, or write the post yourself.',
   ai_failed: 'The AI could not write this one. Try again or write it yourself.',
   added_drafted: 'Photo added and a draft written. Read it under Waiting for you.',
-  added_ai_failed: 'Photo added. The AI could not write a post just now: use Add a post now to try again.',
+  added_ai_failed: 'Photo added. The AI could not write a post just now: fill a box in the table to try again.',
   added_no_consent: 'Photo added. To have the AI write posts, open Account and click "I agree".',
   added_ai_limit: 'Photo added. You have used all the AI drafts for today.',
   added_no_plan: 'Photo added. Choose a plan under Billing to have posts written.',
   added_no_ai: 'Photo added.',
-  schedule_saved: 'Schedule saved.',
   holidays_saved: 'Holidays saved. Nothing to draft yet: each post is drafted a week before the date shown.',
   holiday_drafted: 'Holidays saved, and a holiday post is waiting for you to check.',
   holiday_picture: 'Google could not make the picture. AI pictures need billing turned on in Google AI Studio.',
   holiday_text: 'The AI could not write the holiday post. Save your holidays again in a few minutes.',
   holiday_no_consent: 'Holidays saved. To have posts drafted, agree to AI use under Account.',
   holiday_ai_limit: 'Holidays saved. Today\'s AI limit is used up, so drafting will continue tomorrow.',
-  schedule_days: 'Choose at least one posting day.',
-  schedule_invalid: 'Check the posting time and time zone, then save again.',
   stopped: 'Posting is stopped. Nothing will be published.',
   changed: 'This post changed after you opened the page. Read it again, then approve.',
   no_plan: 'Choose a plan under Billing first.',
@@ -78,7 +93,7 @@ const MESSAGES: Record<string, string> = {
   not_found: 'That post can no longer be changed.',
 }
 
-const WAITING = ['PENDING_APPROVAL', 'HELD', 'DRAFT']
+const WAITING = ['PENDING_APPROVAL', 'HELD']
 
 const STATES: Record<string, string> = {
   DRAFT: 'Draft', PENDING_APPROVAL: 'Needs approval', HELD: 'Held', APPROVED: 'Scheduled',
@@ -100,7 +115,9 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
   ])
   const expired = await listPosts(db, ctx, ['EXPIRED'], true)
   const { status, open: openId } = await searchParams
-  const inUse = [...waiting, ...scheduled, ...published]
+  // Boxes filled but not yet sent.
+  const drafts = await listPosts(db, ctx, ['DRAFT'])
+  const inUse = [...drafts, ...waiting, ...scheduled, ...published]
   // Holiday pictures are for their own post: they are not offered for others.
   const own = photos.filter((p) => !p.generated)
   const generated = new Set(photos.filter((p) => p.generated).map((p) => p.id))
@@ -110,7 +127,25 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
   })
 
   const today = todayIn(profile!.timezone, new Date())
-  const nextDay = await nextFreeDate(db, ctx)
+  const time = timeIn(profile!.timezone, new Date())
+  const month = planWindow(profile!.timezone, Math.max(...PLAN_DAYS))
+  const short = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' })
+  const label = (date: string) => short.format(new Date(`${date}T12:00:00Z`))
+  const boxes: Box[] = ([
+    [drafts, 'planned'], [waiting, 'waiting'], [scheduled, 'approved'], [published, 'posted'], [problems, 'problem'], [expired, 'missed'],
+  ] as const).flatMap(([list, state]) =>
+    list.map((post) => ({
+      id: post.id,
+      date: todayIn(profile!.timezone, post.scheduledAt),
+      time: timeIn(profile!.timezone, post.scheduledAt),
+      state,
+      message: post.message,
+      photoId: post.photoId,
+      editable: state === 'planned' || state === 'waiting' || state === 'approved',
+    })),
+  )
+  const [limit, counts, due] = await Promise.all([postsPerWeek(db, ctx), weekCounts(db, ctx), reminders(db, ctx)])
+  const approvedOnce = [...scheduled, ...published, ...expired].some((post) => post.approvedAt)
   // A section the last action spoke about is opened, so the result is in view.
   const about = (...names: string[]) => names.some((name) => status === name || status?.startsWith(`${name}_`))
   const dayOf = (date: string) =>
@@ -215,10 +250,14 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
       <h1>Posts</h1>
       {status && Object.hasOwn(MESSAGES, status) && <p role="status">{MESSAGES[status]}</p>}
       <div className="stats">
+        <div><strong>{drafts.length}</strong><span>planned</span></div>
         <div><strong>{waiting.length}</strong><span>to review</span></div>
         <div><strong>{scheduled.length}</strong><span>scheduled</span></div>
         <div><strong>{published.length}</strong><span>published</span></div>
       </div>
+      {status === 'approved' && !profile!.autoApprove && <p className="note">Tired of approving? You can turn on posting without asking, under Add posts by schedule.</p>}
+      {due.waiting.length > 0 && <p role="alert">{due.waiting.length} post(s) due within a day are not approved, and will not be posted unless you approve them.</p>}
+      {profile!.autoApprove && due.going.length > 0 && <p className="note">{due.going.length} post(s) will be posted within a day.</p>}
       {getEnv().AI_FAKE && <p className="note">Practice mode: drafts are samples, not written by AI.</p>}
       {!connection && <p>No Facebook Page yet. <Link href="/connect">Connect your Page</Link>.</p>}
       {profile!.stoppedAt ? (
@@ -232,9 +271,53 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
         </form>
       )}
 
+      <Section name="plan" title="Add posts by schedule" startOpen>
+        {/* The key redraws the fields with what was saved. */}
+        <form action={saveSettings} key={`${profile!.tone} ${profile!.timezone}`}>
+          <div className="row add">
+            <label>
+              Time zone
+              <select name="timezone" defaultValue={profile!.timezone}>
+                {US_TIMEZONES.map((t) => <option key={t}>{t}</option>)}
+              </select>
+            </label>
+            <label>
+              Tone
+              <select name="tone" defaultValue={profile!.tone}>
+                {TONES.map((t) => <option key={t}>{t}</option>)}
+              </select>
+            </label>
+            <button type="submit" className="quiet">Save</button>
+          </div>
+        </form>
+        {(approvedOnce || profile!.autoApprove) && (
+          <form action={saveAutoApprove} className="plain" key={String(profile!.autoApprove)}>
+            <label>
+              <input type="checkbox" name="auto" defaultChecked={profile!.autoApprove} /> Post my plans without asking me
+            </label>
+            <p className="note">AI words can then go on your Page before you read them. Posts with warnings still wait for you.</p>
+            <button type="submit" className="quiet">Save choice</button>
+          </form>
+        )}
+        {limit !== undefined && (
+          <p className="note">
+            {[...new Set(month.slice(0, 14).map(mondayOf))].slice(0, 2).map((week) => `Week of ${label(week)}: ${counts[week] ?? 0} of ${limit} posts`).join('. ')}
+          </p>
+        )}
+        <PlanTable
+          days={month.map((date) => ({ date, label: label(date), reminder: reminderFor(date) }))}
+          boxes={boxes}
+          media={own.map((p, i) => ({ id: p.id, label: `${p.kind === 'video' ? 'Video' : 'Photo'} ${own.length - i}, added ${when.format(p.createdAt)}` }))}
+          today={today}
+          now={time}
+          ai={getWriter() !== null}
+          sendPlan={sendThePlan}
+          remove={cancel}
+        />
+      </Section>
+
       <Section name="waiting" title={`Waiting for you (${waiting.length})`} startOpen>
         <div className="row">
-          <form action={draftWeekNow}><AiSubmit className={waiting.length ? 'quiet' : undefined}>Draft the coming week</AiSubmit></form>
           {waiting.some((p) => p.warnings.length === 0) && (
             <form action={approveClean}>
               {waiting.filter((p) => p.warnings.length === 0).map((p) => (
@@ -259,40 +342,10 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
         </Section>
       )}
 
-      <Section name="schedule" title="Posting schedule" show={about('schedule')}>
-        {/* The key redraws the fields with what was saved. */}
-        <form action={saveSchedule} key={JSON.stringify([profile!.tone, profile!.postingDays, profile!.postingTime, profile!.timezone])}>
-          <fieldset className="days">
-            <legend>Posting days</legend>
-            {DAY_NAMES.map((day, i) => (
-              <label key={day}>
-                <input type="checkbox" name="postingDays" value={i} defaultChecked={profile!.postingDays.includes(i)} /> {day}
-              </label>
-            ))}
-          </fieldset>
-          <div className="fields">
-            <label>Posting time<input type="time" name="postingTime" defaultValue={profile!.postingTime} required /></label>
-            <label>
-              Time zone
-              <select name="timezone" defaultValue={profile!.timezone}>
-                {US_TIMEZONES.map((t) => <option key={t}>{t}</option>)}
-              </select>
-            </label>
-            <label>
-              Tone
-              <select name="tone" defaultValue={profile!.tone}>
-                {TONES.map((t) => <option key={t}>{t}</option>)}
-              </select>
-            </label>
-          </div>
-          <button type="submit">Save schedule</button>
-        </form>
-      </Section>
-
       <Section name="holidays" title="Holiday posts" show={about('holiday', 'holidays')}>
         <form action={saveHolidays} key={profile!.holidays.join()}>
           <p className="note">
-            A week before each holiday you tick, the AI makes a picture and writes a post for you to approve.
+            A week before each holiday you tick, the AI makes a picture and writes a post for you to approve. It goes out at 10am.
             Each picture costs about 3 cents on your Google account.
           </p>
           <fieldset className="days">
@@ -308,9 +361,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
       </Section>
 
       <Section name="photos" title="Photos and videos" show={about('added', 'video_added', 'rights', 'limit', 'video_limit', 'too_large', 'unsupported', 'heic', 'video_length', 'rate_limited')}>
-        {unused < profile!.postingDays.length && (
-          <p>{unused === 0 ? 'No unused photos or videos are left.' : `Only ${unused} unused photo(s) or video(s) left.`} Add more for next week.</p>
-        )}
+        {unused === 0 && <p>No unused photos or videos are left. Add more for your next posts.</p>}
         <form action="/api/photos" method="post" encType="multipart/form-data">
           <label>Add a photo or short video <input type="file" name="photo" accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime" required /></label>
           <p className="note">Videos: MP4 or MOV, 3 to 90 seconds, up to 50 MB. The AI cannot watch them, so check the words before you approve.</p>
@@ -335,30 +386,6 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
             </li>
           ))}
         </ul>
-      </Section>
-
-      <Section name="add" title="Add a post now" show={!openId && about('empty', 'date', 'no_ai', 'ai_failed', 'ai_limit', 'no_consent')}>
-        <form action={createNow}>
-          <label>Your words, or notes for the AI<textarea name="message" rows={3} maxLength={2000} placeholder="Leave empty and the AI writes about the photo you choose." /></label>
-          <label>
-            Photo or video
-            <select name="photoId" key={own[0]?.id ?? ''} defaultValue={own[0]?.id ?? ''}>
-              <option value="">None</option>
-              {own.map((p, i) => (
-                <option key={p.id} value={p.id}>{p.kind === 'video' ? 'Video' : 'Photo'} {own.length - i}, added {when.format(p.createdAt)}</option>
-              ))}
-            </select>
-          </label>
-          <label><input type="checkbox" name="useAi" defaultChecked={getWriter() !== null} /> Let the AI write it from my notes</label>
-          <div className="row add">
-            <label>
-              Date
-              <input type="date" name="date" key={nextDay} defaultValue={nextDay} min={today} required />
-            </label>
-            <AiSubmit checkbox="useAi">Add draft</AiSubmit>
-          </div>
-          <p className="note">It goes out at {profile!.postingTime} on that day, after you approve it.</p>
-        </form>
       </Section>
 
       {expired.length > 0 && (

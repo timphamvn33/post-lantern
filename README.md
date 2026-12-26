@@ -1,8 +1,9 @@
 # PostLantern
 
-Drafts Facebook Page posts for a local business. The owner uploads photos or short videos, the AI writes
-the post, the owner approves it, and it is published on schedule. Holiday posts can come with an
-AI-made picture. **Nothing is published without the owner's approval.**
+Plans Facebook Page posts for a local business. The owner fills boxes in a table of days and hours with
+their words, photos or videos, or lets the AI write them, and approves what is to be published. Holiday
+posts can come with an AI-made picture. **Nothing is published without the owner's approval, unless the
+owner turns on "Post my plans without asking me".**
 
 The project folder, database and settings folder still use the old name, `fb-autopilot`.
 
@@ -62,10 +63,10 @@ and the webhooks.
 
 - *Publishing:* expires unapproved drafts, publishes approved posts that are due, and checks the Page when
   Facebook did not answer.
-- *Content:* drafts next week's posts and holiday posts, answers comments and messages (when the inbox is
+- *Content:* drafts holiday posts, sends day-before reminders, answers comments and messages (when the inbox is
   on), sends reminder emails, and deletes old data.
 
-The worker drafts only for a business that has a connected Page and, when billing is on, a paid plan.
+The worker works only for a business that has a connected Page and, when billing is on, a paid plan.
 
 **Outside services sit behind small interfaces**, each with a stand-in for local use and tests:
 
@@ -80,7 +81,9 @@ The worker drafts only for a business that has a connected Page and, when billin
 
 ```mermaid
 stateDiagram-v2
-  [*] --> PENDING_APPROVAL: drafted or written
+  [*] --> DRAFT: box filled
+  DRAFT --> PENDING_APPROVAL: plan sent
+  [*] --> PENDING_APPROVAL: holiday or photo upload
   [*] --> HELD: a check blocks it
   PENDING_APPROVAL --> APPROVED: owner approves
   APPROVED --> PENDING_APPROVAL: any edit
@@ -107,7 +110,8 @@ Rules that must stay true:
 | Path | What is in it |
 |---|---|
 | `src/app/` | Pages, server actions (`actions.ts`), API routes (`api/`) |
-| `src/posts/draft.ts` | Weekly drafts, "add a post now", "write it again", daily AI limit |
+| `src/posts/draft.ts` | The AI's wording and checks, a post from an upload, "write it again", daily AI limit |
+| `src/posts/plan.ts` | The table: filling a box, sending the plan, posting without asking, reminders |
 | `src/posts/holidays.ts` | Holiday dates, holiday drafts, new picture |
 | `src/posts/posts.ts` | Create, edit, approve, cancel, stop posting |
 | `src/posts/publish.ts` | Sending to Facebook, retries, recovery |
@@ -240,7 +244,7 @@ worker. In development the website also writes `.next/dev/logs/next-development.
 | "Facebook connection is not set up yet" | `META_APP_ID` or `META_APP_SECRET` missing | Add them and restart |
 | "Facebook did not accept the connection" | The login code or the Page list was refused | Check the app secret, redirect URI and configuration |
 | Facebook shows its own error page | The Meta app is set up wrongly | The redirect URI must be exactly `<APP_URL>/api/meta/callback`; you need a role on the app |
-| No weekly drafts appear | No connected Page, posting stopped, or no plan | Check those, or use **Draft the coming week** |
+| A planned post was not published | Not sent or not approved by its time, or posting stopped | Approve it before its time |
 | Sign-in email never arrives | Development does not send email | Use the page that opens, or the link in the terminal |
 
 Useful for looking around (these change nothing):
@@ -255,7 +259,7 @@ key, every Page has to be connected again.
 
 ## What is not proven yet
 
-- **Facebook has never been called for real.** The calls follow Meta's documentation.
+- **Publishing to real Facebook has not been confirmed.** Connecting a Page works.
 - **AI pictures have never been made for real.** Only the stand-in and the request shape are tested.
 - **It is not hosted.** It runs on this computer only, so a phone cannot reach it and Facebook webhooks
   cannot arrive.

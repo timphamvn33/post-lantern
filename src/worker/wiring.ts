@@ -1,5 +1,5 @@
 import { getIllustrator, getWriter } from '@/ai'
-import { billing, getSubscription, planAllows, PLANS, type PlanId } from '@/billing/billing'
+import { billing, planAllows } from '@/billing/billing'
 import type { Db } from '@/db/client'
 import { getEnv, tokenKey } from '@/env'
 import { getMailer } from '@/mail/mailer'
@@ -20,9 +20,6 @@ export function jobDeps(db: Db): JobDeps {
     storage: localStorage(env.DATA_DIR),
     appUrl: env.APP_URL,
     inbox: env.META_INBOX,
-    ...(charged && {
-      allowed: (ctx) => planAllows(db, ctx),
-      weeklyLimit: async (ctx) => PLANS[((await getSubscription(db, ctx))?.plan ?? 'starter') as PlanId].postsPerWeek,
-    }),
+    ...(charged && { allowed: (ctx) => planAllows(db, ctx) }),
   }
 }

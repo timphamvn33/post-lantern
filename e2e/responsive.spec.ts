@@ -13,8 +13,20 @@ test('pages spread out on a big screen and fit a small phone', async ({ page }) 
   await setUp(page, 'Maple Barbers and Family Grooming')
   await page.goto('/posts')
   await openSections(page)
-  await page.getByRole('button', { name: 'Draft the coming week' }).click()
-  await expect(page.getByRole('status')).toHaveText('New drafts are ready.')
+  // Two posts for tomorrow, so there are cards to lay out.
+  const tomorrow = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric' })
+    .format(new Date(Date.now() + 86_400_000))
+  for (const hour of ['9am', '11am']) {
+    await page.getByRole('button', { name: `${tomorrow}, ${hour}`, exact: true }).click()
+    await page.getByLabel('Let the AI write it').uncheck()
+    await page.getByLabel('Your words, or notes for the AI').fill('Come and see us this week.')
+    await page.getByRole('button', { name: 'Save', exact: true }).last().click()
+    await expect(page.getByRole('status')).toContainText('Saved in your plan')
+    await openSections(page)
+  }
+  await page.getByRole('button', { name: 'Send the plan' }).click()
+  await expect(page.getByRole('status')).toContainText('Your plan is under Waiting for you')
+  await openSections(page)
 
   await page.setViewportSize({ width: 1440, height: 900 })
   for (const path of PAGES) {

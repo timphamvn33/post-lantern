@@ -14,6 +14,8 @@ import { aiBlock, compose, material } from './draft'
 import { createPost, editPost, getPost, OPEN_STATES } from './posts'
 import { addDays, weekdayOf, zonedToUtc } from './time'
 
+/** Holiday posts go out at this time. */
+const HOLIDAY_TIME = '10:00'
 /** A draft is made this many days before the holiday, to leave time to approve it. */
 const AHEAD_DAYS = 7
 /** Each picture costs money, so one business gets this many in a day. */
@@ -45,11 +47,11 @@ export function nextDate(holiday: Holiday, today: string): string {
   return holiday.on(year) >= today ? holiday.on(year) : holiday.on(year + 1)
 }
 
-/** The next posting moment for a holiday: today's only if the posting time is still ahead. */
-export function upcoming(holiday: Holiday, business: { timezone: string; postingTime: string }, now = new Date()): { date: string; at: Date } {
+/** The next posting moment for a holiday: today's only if 10am is still ahead. */
+export function upcoming(holiday: Holiday, business: { timezone: string }, now = new Date()): { date: string; at: Date } {
   let date = nextDate(holiday, todayIn(business.timezone, now))
-  if (zonedToUtc(date, business.postingTime, business.timezone) <= now) date = nextDate(holiday, addDays(date, 1))
-  return { date, at: zonedToUtc(date, business.postingTime, business.timezone) }
+  if (zonedToUtc(date, HOLIDAY_TIME, business.timezone) <= now) date = nextDate(holiday, addDays(date, 1))
+  return { date, at: zonedToUtc(date, HOLIDAY_TIME, business.timezone) }
 }
 
 export async function setHolidays(db: Db, ctx: TenantContext, chosen: string[]): Promise<void> {

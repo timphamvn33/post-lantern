@@ -19,22 +19,28 @@ test('an owner sets up a business, and another cannot see its photo', async ({ p
   await expect(page.getByLabel('Business name')).toHaveValue('Rose Nails')
   await setUp(page, 'Rose Nails')
 
-  // The schedule is set on the Posts page; there is no separate business page.
+  // Tone and time zone are set on the Posts page; there is no separate business page.
   await expect(page.getByRole('link', { name: 'Business', exact: true })).toHaveCount(0)
-  const schedule = page.locator('section', { has: page.getByRole('heading', { name: 'Posting schedule' }) })
-  await schedule.getByLabel('Tone').selectOption('playful')
-  await schedule.getByLabel('Tuesday').check()
-  await schedule.getByLabel('Posting time').fill('14:30')
-  await schedule.getByRole('button', { name: 'Save schedule' }).click()
-  await expect(page.getByRole('status')).toHaveText('Schedule saved.')
+  const plan = page.locator('section', { has: page.getByRole('heading', { name: 'Add posts by schedule' }) })
+  await plan.getByLabel('Tone').selectOption('playful')
+  await plan.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByRole('status')).toHaveText('Saved.')
   await page.reload()
   await openSections(page)
-  await expect(schedule.getByLabel('Tone')).toHaveValue('playful')
-  await expect(schedule.getByLabel('Tuesday')).toBeChecked()
-  await expect(schedule.getByLabel('Posting time')).toHaveValue('14:30')
-  for (const day of ['Monday', 'Tuesday', 'Wednesday', 'Friday']) await schedule.getByLabel(day).uncheck()
-  await schedule.getByRole('button', { name: 'Save schedule' }).click()
-  await expect(page.getByRole('status')).toHaveText('Choose at least one posting day.')
+  await expect(plan.getByLabel('Tone')).toHaveValue('playful')
+
+  // Seven, fourteen or thirty days, and the choice is kept for the visit.
+  await expect(plan.locator('tbody tr')).toHaveCount(7)
+  await plan.getByRole('button', { name: '2 weeks' }).click()
+  await expect(plan.locator('tbody tr')).toHaveCount(14)
+  await page.reload()
+  await openSections(page)
+  await expect(plan.locator('tbody tr')).toHaveCount(14)
+  await plan.getByRole('button', { name: '1 month' }).click()
+  await expect(plan.locator('tbody tr')).toHaveCount(30)
+  await expect(plan.locator('thead th')).toHaveCount(16)
+  await plan.getByRole('button', { name: 'Show all hours' }).click()
+  await expect(plan.locator('thead th')).toHaveCount(25)
 
   // Photos live on the Posts page; prices and offers have no page for now.
   for (const gone of ['Photos', 'Prices and offers']) await expect(page.getByRole('link', { name: gone })).toHaveCount(0)
@@ -72,6 +78,8 @@ test('an owner sets up a business, and another cannot see its photo', async ({ p
     multipart: { rights: 'on' },
   })
   expect(forged.status()).toBe(403)
+  const forgedPlan = await otherPage.request.post('/api/plan', { headers: { origin: 'https://evil.example' }, multipart: { message: 'x' } })
+  expect(forgedPlan.status()).toBe(403)
   await other.close()
 
   await page.getByRole('button', { name: 'Sign out' }).click()

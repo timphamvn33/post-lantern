@@ -33,4 +33,4 @@ export function proxy(request: NextRequest) {
 
 // The photo routes set their own headers: running them through here would buffer
 // uploads and could cut a large one short.
-export const config = { matcher: ['/((?!_next/static|_next/image|favicon.ico|api/photos).*)'] }
+export const config = { matcher: ['/((?!_next/static|_next/image|favicon.ico|api/photos|api/plan).*)'] }

@@ -15,6 +15,10 @@ export function zonedToUtc(date: string, time: string, timezone: string): Date {
   return new Date(wall - offset(new Date(first), timezone))
 }
 
+/** The wall-clock time, "HH:MM", of a moment in a time zone. */
+export const timeIn = (timezone: string, at: Date) =>
+  new Intl.DateTimeFormat('en-US', { timeZone: timezone, hourCycle: 'h23', hour: '2-digit', minute: '2-digit' }).format(at)
+
 export function addDays(date: string, days: number): string {
   return new Date(Date.parse(`${date}T12:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10)
 }

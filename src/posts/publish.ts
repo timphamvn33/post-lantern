@@ -159,8 +159,8 @@ export async function expirePosts(db: Db, ctx: TenantContext, now = new Date()):
   const waiting = inArray(posts.status, ['DRAFT', 'PENDING_APPROVAL', 'HELD'])
   const own = eq(posts.businessId, ctx.businessId)
   await withTenant(db, ctx, async (tx) => {
-    // An unapproved weekly draft expires at its time; the owner's own "post now" gets a day.
-    await tx.update(posts).set({ status: 'EXPIRED' }).where(and(own, waiting, eq(posts.source, 'weekly'), lt(posts.scheduledAt, now)))
+    // An unapproved planned or weekly draft expires at its time; the owner's own "post now" gets a day.
+    await tx.update(posts).set({ status: 'EXPIRED' }).where(and(own, waiting, inArray(posts.source, ['weekly', 'plan']), lt(posts.scheduledAt, now)))
     await tx.update(posts).set({ status: 'EXPIRED' }).where(and(own, waiting, lt(posts.scheduledAt, late)))
     await tx.update(posts).set({ status: 'EXPIRED' }).where(and(own, eq(posts.status, 'APPROVED'), lt(posts.scheduledAt, late)))
   })

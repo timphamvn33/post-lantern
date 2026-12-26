@@ -17,11 +17,11 @@ export default function PrivacyPage() {
         <li>If you subscribe: your subscription status. Card details go to Stripe and never reach us.</li>
       </ul>
       <h2>What we use it for</h2>
-      <p>To write drafts, publish the posts you approve, draft replies, and run your account. We do not sell your data and do not use it for advertising.</p>
+      <p>To write drafts, publish the posts you approve (or, if you turn that on, the plans you send without asking), draft replies, and run your account. We do not sell your data and do not use it for advertising.</p>
       <h2>Who receives it</h2>
       <ul>
         <li>Google, our AI provider (Gemini), receives business details, offers, photos, and (with the inbox) comment and message text, to write drafts. For holiday posts it also receives your type of business, to make a picture. Google keeps them for a limited time to detect misuse. On Google&apos;s free service, Google may also use them to improve its products and people at Google may read them; on its paid service it does not. You agree to this first and can withdraw it under Account.</li>
-        <li>Meta (Facebook) receives the posts and replies you approve.</li>
+        <li>Meta (Facebook) receives the replies you approve, and the posts you approve or set to be posted without asking.</li>
         <li>Our email, payment and hosting providers, only to run the service. Data is stored in the United States.</li>
       </ul>
       <h2>How long we keep it</h2>

@@ -197,3 +197,33 @@ li.card summary .card-head { display: inline-flex; vertical-align: middle; margi
 li.card summary .note { display: block; }
 li.card details[open] .peek { display: none; }
 li.card details[open] summary { margin-bottom: 0.75rem; }
+
+/* The table of days and hours. */
+.plan-scroll { overflow-x: auto; margin: 0.8rem 0; }
+table.plan { border-collapse: separate; border-spacing: 3px; font-size: 0.8rem; }
+table.plan thead th { font-weight: 600; white-space: nowrap; }
+table.plan tbody th { position: sticky; left: 0; background: var(--bg); text-align: left; white-space: nowrap; padding-right: 0.5rem; }
+table.plan th .note { display: block; }
+table.plan .day { min-height: 0; margin: 0; padding: 0; border: 0; background: none; color: var(--ink); font-weight: 600; }
+table.plan .slot { width: 100%; min-width: 3.4rem; min-height: 2.2rem; margin: 0; padding: 0.2rem 0.3rem; font-size: 0.75rem; font-weight: 600; color: var(--ink); background: var(--card); border-color: var(--line); }
+table.plan .slot:hover:enabled { border-color: var(--accent); }
+table.plan .slot[data-state='planned'] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, var(--card)); }
+table.plan .slot[data-state='waiting'] { border-color: #b26a00; background: color-mix(in srgb, #e09000 28%, var(--card)); }
+table.plan .slot[data-state='approved'] { border-color: var(--fill); background: var(--fill); color: var(--on-accent); }
+table.plan .slot[data-state='posted'] { border-color: #1a7f37; background: color-mix(in srgb, #2da44e 30%, var(--card)); }
+table.plan .slot[data-state='problem'], table.plan .slot[data-state='missed'] { border-color: #c62828; background: color-mix(in srgb, #e53935 28%, var(--card)); }
+table.plan .slot:disabled { opacity: 0.3; cursor: default; }
+table.plan tr[data-off] th { opacity: 0.45; }
+.periods button[aria-pressed='true'] { background: var(--accent); color: light-dark(#fff, #000); }
+dialog.planner { width: min(32rem, 94vw); border: 1px solid var(--accent); border-radius: 0.8rem; background: var(--bg); color: var(--ink); }
+dialog.planner::backdrop { background: rgb(0 0 0 / 0.6); }
+dialog.planner > .row { justify-content: space-between; margin-top: 0; }
+/* On a phone the 24 columns do not fit: the chosen day is listed hour by hour. */
+@media (max-width: 40rem) {
+  table.plan, table.plan tbody, table.plan tr, table.plan th, table.plan td { display: block; }
+  table.plan thead { display: none; }
+  table.plan tbody th { position: static; }
+  table.plan td { display: none; }
+  table.plan tr[data-picked] td { display: flex; align-items: center; gap: 0.6rem; margin: 3px 0 3px 2rem; }
+  table.plan tr[data-picked] td::before { content: attr(data-hour); width: 3rem; }
+}

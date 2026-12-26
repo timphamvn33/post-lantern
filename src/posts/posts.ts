@@ -7,7 +7,7 @@ import { businesses, facts, photos, posts, type Warning } from '@/db/schema'
 import { withTenant, type TenantContext } from '@/db/tenant'
 import { todayIn } from '@/facts/money'
 import { checkPost } from './check'
-import { momentOn } from './time'
+import { momentOn, timeIn } from './time'
 
 export type Post = typeof posts.$inferSelect
 export type ApproveResult = 'approved' | 'needs_decision' | 'held' | 'too_late' | 'changed' | 'not_found' | 'bad_date'
@@ -79,7 +79,9 @@ async function ownPhotoId(db: Db, ctx: TenantContext, photoId: string | null | u
 
 export type NewPost = {
   note?: string | null
-  source: 'weekly' | 'now' | 'holiday'
+  source: 'weekly' | 'now' | 'holiday' | 'plan'
+  /** Planned, but not yet sent for approval. */
+  draft?: boolean
   message: string
   scheduledAt: Date
   photoId?: string | null
@@ -101,7 +103,7 @@ export async function createPost(db: Db, ctx: TenantContext, input: NewPost, now
         source: input.source,
         weekStart: input.weekStart,
         slotKey: input.slotKey,
-        status: blocked(warnings) ? 'HELD' : 'PENDING_APPROVAL',
+        status: input.draft ? 'DRAFT' : blocked(warnings) ? 'HELD' : 'PENDING_APPROVAL',
         message: input.message,
         note: input.note,
         photoId,
@@ -126,6 +128,21 @@ export async function createPost(db: Db, ctx: TenantContext, input: NewPost, now
 async function recheck(db: Db, ctx: TenantContext, post: Post, now: Date): Promise<Warning[]> {
   const at = post.scheduledAt > now ? post.scheduledAt : now
   return [...(await checkText(db, ctx, post.message, at)), ...post.warnings.filter((w) => KEPT_CODES.includes(w.code))]
+}
+
+/** Sends a planned post for approval, checked against what is true today. */
+export async function sendDraft(db: Db, ctx: TenantContext, id: string, now = new Date()): Promise<Warning[] | null> {
+  const post = await getPost(db, ctx, id)
+  if (!post || post.status !== 'DRAFT') return null
+  const warnings = await recheck(db, ctx, post, now)
+  const rows = await withTenant(db, ctx, (tx) =>
+    tx
+      .update(posts)
+      .set({ warnings, status: blocked(warnings) ? 'HELD' : 'PENDING_APPROVAL' })
+      .where(and(mine(ctx, id), eq(posts.status, 'DRAFT'), eq(posts.message, post.message)))
+      .returning({ id: posts.id }),
+  )
+  return rows.length ? warnings : null
 }
 
 export async function approvePost(
@@ -188,7 +205,9 @@ export async function approvePost(
 export async function movedTo(db: Db, ctx: TenantContext, post: Post, date: string, now = new Date()): Promise<Date | null | undefined> {
   const [business] = await withTenant(db, ctx, (tx) => tx.select().from(businesses).where(eq(businesses.id, ctx.businessId)))
   if (date === todayIn(business.timezone, post.scheduledAt)) return undefined
-  return momentOn(date, business, todayIn(business.timezone, now), now)
+  // Only the day changes: the time of day is the post's own.
+  const postingTime = timeIn(business.timezone, post.scheduledAt)
+  return momentOn(date, { ...business, postingTime }, todayIn(business.timezone, now), now)
 }
 
 /** Approves the drafts that need no decision. Returns how many. */
@@ -236,13 +255,15 @@ export async function editPost(
       .update(posts)
       .set({
         // Its time has passed, so it gets a day's grace instead of expiring at once.
-        ...(post.scheduledAt <= now && { source: 'now', scheduledAt: now }),
+        ...(post.scheduledAt <= now && !change.scheduledAt && { source: 'now', scheduledAt: now }),
         ...(change.scheduledAt && { scheduledAt: change.scheduledAt }),
+        // A planned post that moves gives up its box.
+        ...(change.scheduledAt && post.slotKey?.startsWith('plan:') && { slotKey: null }),
         message: change.message,
         photoId,
         photoFlag,
         warnings,
-        status: blocked(warnings) ? 'HELD' : 'PENDING_APPROVAL',
+        status: post.status === 'DRAFT' ? 'DRAFT' : blocked(warnings) ? 'HELD' : 'PENDING_APPROVAL',
         approvedAt: null,
         approvedBy: null,
       })
@@ -258,7 +279,8 @@ export async function cancelPost(db: Db, ctx: TenantContext, id: string): Promis
   return withTenant(db, ctx, async (tx) => {
     const rows = await tx
       .update(posts)
-      .set({ status: 'CANCELLED', approvedAt: null, approvedBy: null })
+      // A planned box is free again; a holiday keeps its key so it is not drafted again.
+      .set({ status: 'CANCELLED', approvedAt: null, approvedBy: null, slotKey: sql`case when ${posts.slotKey} like 'plan:%' then null else ${posts.slotKey} end` })
       .where(and(mine(ctx, id), inArray(posts.status, OPEN_STATES)))
       .returning({ id: posts.id })
     if (rows.length) await audit(tx, { ...ctx, action: 'post.cancelled', targetId: id })

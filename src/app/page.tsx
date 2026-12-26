@@ -8,7 +8,7 @@ export default async function Home() {
     <main className="hero">
       <p className="kicker">For local businesses</p>
       <h1>PostLantern</h1>
-      <p className="lead">Posts for your business Page, written from your own photos. Nothing is published until you approve it.</p>
+      <p className="lead">Posts for your business Page, written from your own photos. Nothing is published without your say: approve each post, or choose to have your plans posted for you.</p>
       <p><Link href="/signin" className="cta">Sign in</Link></p>
       <div className="steps">
         <div className="panel"><strong>1. Add your shop</strong>Your name and a few photos.</div>

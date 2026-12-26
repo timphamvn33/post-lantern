@@ -4,19 +4,18 @@ import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { hasConsent } from '@/business/consent'
 import { getIllustrator, getWriter } from '@/ai'
-import { billing, getSubscription, planAllows, PLANS, type PlanId } from '@/billing/billing'
+import { billing, planAllows } from '@/billing/billing'
 import { getDb } from '@/db/client'
 import { getEnv } from '@/env'
-import { todayIn } from '@/facts/money'
 import type { TenantContext } from '@/db/tenant'
 import { deletePhoto } from '@/photos/photos'
 import { localStorage } from '@/photos/storage'
 import { getProfile, updateSchedule } from '@/business/profile'
-import { draftSlots, rewritePost, writeNow } from '@/posts/draft'
+import { rewritePost } from '@/posts/draft'
 import { draftHolidays, newPicture, setHolidays } from '@/posts/holidays'
 import { approveAll, approvePost, cancelPost, editPost, getPost, movedTo, startPosting, stopPosting } from '@/posts/posts'
 import { editPublished, publishNow, removePublished } from '@/posts/publish'
-import { slotsBetween } from '@/posts/time'
+import { sendPlan, setAutoApprove } from '@/posts/plan'
 import { requireBusiness } from '@/web/current-user'
 import { publishDeps } from '@/web/deps'
 
@@ -41,15 +40,31 @@ export async function removePhoto(form: FormData) {
   revalidatePath('/posts')
 }
 
-export async function saveSchedule(form: FormData) {
+/** Tone and time zone. The other schedule fields are kept as they are. */
+export async function saveSettings(form: FormData) {
   const ctx = await requireBusiness()
+  const profile = (await getProfile(getDb(), ctx))!
   const result = await updateSchedule(getDb(), ctx, {
     tone: field(form, 'tone'),
     timezone: field(form, 'timezone'),
-    postingDays: form.getAll('postingDays').map(Number),
-    postingTime: field(form, 'postingTime'),
+    postingDays: profile.postingDays,
+    postingTime: profile.postingTime,
   })
-  done(result.ok ? 'schedule_saved' : result.errors.postingDays ? 'schedule_days' : 'schedule_invalid')
+  done(result.ok ? 'settings_saved' : 'settings_invalid')
+}
+
+export async function sendThePlan(form: FormData) {
+  const ctx = await requireBusiness()
+  if (await planMissing(ctx)) done('no_plan')
+  const result = await sendPlan(getDb(), ctx, { days: Number(field(form, 'days')), offDates: form.getAll('off').map(String) })
+  done(!result.sent ? 'nothing_to_send' : result.approved ? 'sent_approved' : 'sent')
+}
+
+export async function saveAutoApprove(form: FormData) {
+  const ctx = await requireBusiness()
+  const on = form.get('auto') === 'on'
+  await setAutoApprove(getDb(), ctx, on)
+  done(on ? 'auto_on' : 'auto_off')
 }
 
 /** Saves the ticks and, when one of those holidays is near, drafts its post straight away. */
@@ -73,34 +88,6 @@ export async function anotherPicture(form: FormData) {
   if (await planMissing(ctx)) done('no_plan', id)
   const ok = await newPicture(getDb(), { illustrator: illustrator!, storage: storage() }, ctx, id)
   done(ok ? 'saved' : 'holiday_picture', id)
-}
-
-export async function createNow(form: FormData) {
-  const ctx = await requireBusiness()
-  if (form.get('useAi') === 'on' && (await planMissing(ctx))) done('no_plan')
-  const result = await writeNow(
-    getDb(),
-    { writer: getWriter(), storage: storage() },
-    ctx,
-    { text: message(form), useAi: form.get('useAi') === 'on', photoId: field(form, 'photoId') || null, date: field(form, 'date') },
-  )
-  done(result.ok ? 'created' : result.reason)
-}
-
-export async function draftWeekNow() {
-  const ctx = await requireBusiness()
-  const writer = getWriter()
-  if (!writer) done('no_ai')
-  const db = getDb()
-  if (!(await hasConsent(db, ctx, 'ai_processing'))) done('no_consent')
-  const stripe = billing()
-  if (stripe && !(await planAllows(db, ctx))) done('no_plan')
-  const profile = (await getProfile(db, ctx))!
-  const today = todayIn(profile.timezone, new Date())
-  const slots = slotsBetween(profile, today, 8).filter((s) => s.at > new Date())
-  const limit = stripe ? PLANS[((await getSubscription(db, ctx))?.plan ?? 'starter') as PlanId].postsPerWeek : 7
-  const result = await draftSlots(db, { writer: writer!, storage: storage() }, ctx, { slots, limit })
-  done(result.created ? 'drafted' : result.failed ? 'ai_failed' : 'nothing_to_draft')
 }
 
 export async function approve(form: FormData) {

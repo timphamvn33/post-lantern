@@ -12,6 +12,7 @@ import { choosePage, finishLogin } from '@/meta/connect'
 import { fakeMeta, type FakeMeta } from '@/meta/fake'
 import { localStorage } from '@/photos/storage'
 import { setHolidays } from '@/posts/holidays'
+import { savePlanned, sendPlan, setAutoApprove } from '@/posts/plan'
 import { approveAll, listPosts, stopPosting } from '@/posts/posts'
 import { runJobs, type JobDeps } from '@/worker/jobs'
 import { createTestDb } from '../test/helpers/db'
@@ -50,31 +51,40 @@ const connect = async () => {
 const subjects = () => sent.map((m) => m.subject)
 const waiting = () => listPosts(db, a, ['PENDING_APPROVAL'])
 
+// A planned post for Monday at 10am, sent and waiting for approval since Saturday.
+const sendOne = async (ctx = a, date = '2026-12-28') => {
+  const input = { date, time: '10:00', days: 7, text: 'Come and see us', useAi: false }
+  const saved = await savePlanned(db, { writer: null, storage: deps.storage }, ctx, input, {}, saturday)
+  if (!saved.ok) throw new Error(saved.reason)
+  await sendPlan(db, ctx, { days: 7, offDates: [] }, saturday)
+}
+const sunday = new Date('2026-12-27T16:00:00Z')
+
 describe('the worker', () => {
-  test('a whole week: check-in, drafts, one review email, approval, publishing', async () => {
+  test('writes nothing by itself', async () => {
     await connect()
-    await runJobs(db, deps, thursday)
-    await runJobs(db, deps, thursday)
-    expect(subjects()).toEqual(['Anything new next week?'])
+    for (const day of [thursday, saturday, monday]) await runJobs(db, deps, day)
     expect(await waiting()).toHaveLength(0)
+    expect(sent).toHaveLength(0)
+  })
 
-    await runJobs(db, deps, saturday)
-    await runJobs(db, deps, saturday)
-    expect(subjects()).toEqual(['Anything new next week?', 'Your posts are ready to review'])
-    expect(await waiting()).toHaveLength(3)
-    expect(meta.state.posts).toHaveLength(0)
-
+  test('publishes an approved planned post at its time, once', async () => {
+    await connect()
+    await sendOne()
     await approveAll(db, a, saturday)
+    await runJobs(db, deps, saturday)
+    expect(meta.state.posts).toHaveLength(0)
     await runJobs(db, deps, monday)
     await runJobs(db, deps, monday)
     expect(meta.state.posts).toHaveLength(1)
   })
 
-  test('reminds once, then lets an unapproved draft expire', async () => {
+  test('reminds once the day before, then lets an unapproved post expire', async () => {
     await connect()
+    await sendOne()
     await runJobs(db, deps, saturday)
-    sent = []
-    await runJobs(db, deps, new Date('2026-12-27T16:00:00Z'))
+    expect(sent).toHaveLength(0)
+    await runJobs(db, deps, sunday)
     await runJobs(db, deps, new Date('2026-12-27T18:00:00Z'))
     expect(subjects()).toEqual(['Your posts are waiting for approval'])
     await runJobs(db, deps, monday)
@@ -82,13 +92,20 @@ describe('the worker', () => {
     expect(meta.state.posts).toHaveLength(0)
   })
 
-  test('drafts nothing without a connected Page or while stopped', async () => {
-    await runJobs(db, deps, saturday)
-    expect(await waiting()).toHaveLength(0)
+  test('when posting without asking, says the day before what will go out', async () => {
     await connect()
+    await setAutoApprove(db, a, true)
+    await sendOne()
+    await runJobs(db, deps, sunday)
+    await runJobs(db, deps, sunday)
+    expect(subjects()).toEqual(['Posts go out in the next day'])
+  })
+
+  test('sends no reminder while stopped', async () => {
+    await connect()
+    await sendOne()
     await stopPosting(db, a)
-    await runJobs(db, deps, saturday)
-    expect(await waiting()).toHaveLength(0)
+    await runJobs(db, deps, sunday)
     expect(sent).toHaveLength(0)
   })
 
@@ -97,20 +114,23 @@ describe('the worker', () => {
     const b = await makeBusiness(db, 'b@example.com')
     await finishLogin(db, meta, key, b, 'code', 'uri', thursday)
     await choosePage(db, meta, key, b, 'page-2', { now: thursday })
+    await sendOne(a)
+    await sendOne(b)
     const allowed = async (ctx: TenantContext) => {
       if (ctx.businessId === a.businessId) throw new Error('boom a@example.com')
       return true
     }
     const errors: string[] = []
-    await runJobs(db, { ...deps, log: (l) => errors.push(l), allowed }, saturday)
-    expect((await waiting()).length + (await listPosts(db, b, ['PENDING_APPROVAL'])).length).toBe(3)
+    await runJobs(db, { ...deps, log: (l) => errors.push(l), allowed }, sunday)
+    expect(sent.map((m) => m.to)).toEqual(['b@example.com'])
     expect(errors.join()).not.toContain('@')
   })
 
-  test('a plan that does not allow it gets no drafts', async () => {
+  test('a plan that does not allow it gets no reminders', async () => {
     await connect()
-    await runJobs(db, { ...deps, allowed: async () => false }, saturday)
-    expect(await waiting()).toHaveLength(0)
+    await sendOne()
+    await runJobs(db, { ...deps, allowed: async () => false }, sunday)
+    expect(sent).toHaveLength(0)
   })
 })
 

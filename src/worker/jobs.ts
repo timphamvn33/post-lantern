@@ -12,11 +12,10 @@ import { processInbox, purgeInbox } from '@/inbox/inbox'
 import type { Mailer } from '@/mail/mailer'
 import type { MetaClient } from '@/meta/client'
 import type { PhotoStorage } from '@/photos/storage'
-import { draftSlots } from '@/posts/draft'
 import { draftHolidays } from '@/posts/holidays'
+import { reminders } from '@/posts/plan'
 import { listPosts } from '@/posts/posts'
 import { expirePosts, publishPost, recoverUnknown } from '@/posts/publish'
-import { addDays, mondayOf, slotsBetween, weekdayOf } from '@/posts/time'
 
 export type JobDeps = {
   /** Null when Facebook or the AI is not configured: that part is skipped. */
@@ -31,8 +30,6 @@ export type JobDeps = {
   inbox?: boolean
   /** Whether the business's plan includes the service. */
   allowed?: (ctx: TenantContext) => Promise<boolean>
-  /** The most drafts the plan makes in a week. */
-  weeklyLimit?: (ctx: TenantContext) => Promise<number>
   log?: (line: string) => void
 }
 
@@ -52,45 +49,6 @@ async function once(db: Db, ctx: TenantContext, kind: string, key: string, send:
 
 type Owner = { ctx: TenantContext; email: string }
 
-async function weekly(db: Db, deps: JobDeps, { ctx, email }: Owner, now: Date): Promise<void> {
-  const [business] = await withTenant(db, ctx, (tx) => tx.select().from(businesses).where(eq(businesses.id, ctx.businessId)))
-  if (business.stoppedAt) return
-  const today = todayIn(business.timezone, now)
-  const weekday = weekdayOf(today)
-  const nextMonday = addDays(mondayOf(today), 7)
-  const mail = (subject: string, text: string) => deps.mailer.send(email, subject, text)
-
-  // Thursday onwards: ask what is new, so it can be in next week's drafts.
-  if (weekday === 4 || weekday === 5) {
-    await once(db, ctx, 'check_in', nextMonday, () =>
-      mail('Anything new next week?', `Add any new photos and they can be in next week's drafts:\n${deps.appUrl}/posts\n\nNothing new is fine.`),
-    )
-  }
-
-  // At the weekend: draft next week. Monday to Wednesday: catch up on anything missed.
-  const weekend = weekday === 6 || weekday === 0
-  if (!weekend && weekday > 3) return
-  const monday = weekend ? nextMonday : mondayOf(today)
-  let failed = 0
-  // At most once an hour, so an outage cannot use up the daily AI allowance.
-  if (deps.writer && (await allow(db, `weekly:${ctx.businessId}`, 1, 3_600_000, now))) {
-    const slots = slotsBetween(business, monday, 7)
-    const limit = deps.weeklyLimit ? await deps.weeklyLimit(ctx) : 7
-    failed = (await draftSlots(db, { writer: deps.writer, storage: deps.storage }, ctx, { slots, limit }, now)).failed
-  }
-  const waiting = await listPosts(db, ctx, ['PENDING_APPROVAL', 'HELD'])
-  if (waiting.some((p) => p.source === 'weekly' && p.weekStart === monday)) {
-    await once(db, ctx, 'review', monday, () =>
-      mail('Your posts are ready to review', `Nothing is published until you approve it:\n${deps.appUrl}/posts`),
-    )
-  }
-  if (failed) {
-    await once(db, ctx, 'draft_failed', monday, () =>
-      mail('Some drafts could not be written', `You can write them yourself or try again:\n${deps.appUrl}/posts`),
-    )
-  }
-}
-
 async function holidays(db: Db, deps: JobDeps, { ctx, email }: Owner, now: Date): Promise<void> {
   if (!deps.writer || !deps.illustrator) return
   // At most once an hour, so a failing picture is not asked for over and over.
@@ -109,15 +67,24 @@ async function holidays(db: Db, deps: JobDeps, { ctx, email }: Owner, now: Date)
   }
 }
 
+/** The day before: what still needs the owner, and what will go out unasked. */
 async function remind(db: Db, deps: JobDeps, { ctx, email }: Owner, now: Date): Promise<void> {
-  const waiting = await listPosts(db, ctx, ['PENDING_APPROVAL', 'HELD'])
-  const soon = waiting.find(
-    (p) => p.source === 'weekly' && p.scheduledAt > now && p.scheduledAt.getTime() - now.getTime() <= 24 * 3_600_000,
-  )
-  if (!soon?.weekStart) return
-  await once(db, ctx, 'reminder', soon.weekStart, () =>
-    deps.mailer.send(email, 'Your posts are waiting for approval', `A post expires if it is not approved in time:\n${deps.appUrl}/posts`),
-  )
+  const [business] = await withTenant(db, ctx, (tx) => tx.select().from(businesses).where(eq(businesses.id, ctx.businessId)))
+  if (business.stoppedAt) return
+  const { waiting, going } = await reminders(db, ctx, now)
+  // One email for each day that has posts.
+  const days = (list: typeof waiting) => new Set(list.map((p) => todayIn(business.timezone, p.scheduledAt)))
+  for (const day of days(waiting)) {
+    await once(db, ctx, 'reminder', day, () =>
+      deps.mailer.send(email, 'Your posts are waiting for approval', `A post that is not approved in time is not published:\n${deps.appUrl}/posts`),
+    )
+  }
+  if (!business.autoApprove) return
+  for (const day of days(going)) {
+    await once(db, ctx, 'tomorrow', day, () =>
+      deps.mailer.send(email, 'Posts go out in the next day', `To change or cancel them:\n${deps.appUrl}/posts`),
+    )
+  }
 }
 
 async function connectionOf(db: Db, ctx: TenantContext) {
@@ -160,14 +127,13 @@ async function publishing(db: Db, deps: JobDeps, { ctx, email }: Owner, clock: (
   }
 }
 
-/** Everything that may be slow: replies, drafts and reminders. */
+/** Everything that may be slow: replies, holiday drafts and reminders. */
 async function content(db: Db, deps: JobDeps, owner: Owner, clock: () => Date): Promise<void> {
   const { ctx } = owner
   if (!(await connectionOf(db, ctx)) || !(await planIncludes(deps, ctx))) return
   if (deps.inbox && deps.meta && deps.key) {
     await processInbox(db, { meta: deps.meta, key: deps.key, writer: deps.writer }, ctx, clock())
   }
-  await weekly(db, deps, owner, clock())
   await holidays(db, deps, owner, clock())
   await remind(db, deps, owner, clock())
 }

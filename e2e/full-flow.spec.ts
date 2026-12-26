@@ -2,11 +2,26 @@ import { spawn } from 'node:child_process'
 import { createHmac } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import sharp from 'sharp'
 import { openCards, openSections, setUp, signIn, watchForProblems } from './helpers'
 
 const SECRET = 'e2e-app-secret'
+const tomorrowLabel = () =>
+  new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(Date.now() + 86_400_000))
+
+/** Clicks tomorrow's box at the given hour, writes in the pop-up and saves. */
+async function fillBox(page: Page, words: string, hour = 9) {
+  await page.getByRole('button', { name: `${tomorrowLabel()}, ${hour}am`, exact: true }).click()
+  const popup = page.getByRole('dialog', { name: 'Planned post' })
+  await expect(popup.getByLabel('Let the AI write it')).toBeChecked()
+  await popup.getByLabel('Let the AI write it').uncheck()
+  await popup.getByLabel('Your words, or notes for the AI').fill(words)
+  await popup.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByRole('status')).toContainText('Saved in your plan')
+  await openSections(page)
+}
+
 const fakePage = async () => JSON.parse(await readFile(join(process.env.E2E_DATA_DIR!, 'fake-meta.json'), 'utf8'))
 
 test('connect, draft, approve, publish, reply, and delete the account', async ({ page, request }) => {
@@ -34,21 +49,13 @@ test('connect, draft, approve, publish, reply, and delete the account', async ({
   await expect(page.getByRole('status')).toHaveText('Your Page is connected.')
 
   await page.getByRole('link', { name: 'Posts' }).click()
-  const addNow = page.locator('section', { has: page.getByRole('heading', { name: 'Add a post now' }) })
-  await addNow.getByLabel('Your words, or notes for the AI').fill('A fresh chair is waiting for you.')
-  await addNow.getByLabel('Photo or video').selectOption({ index: 1 })
-  await expect(addNow.getByLabel('Let the AI write it from my notes')).toBeChecked()
-  await addNow.getByLabel('Let the AI write it from my notes').uncheck()
-  // The first post is offered today.
-  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date())
-  await expect(addNow.getByLabel('Date')).toHaveValue(today)
-  await addNow.getByRole('button', { name: 'Add draft' }).click()
-  await expect(page.getByRole('status')).toContainText('Draft added')
-  // With today taken, the next one is offered a later day, and the draft can be moved.
-  await openSections(page)
-  expect(await addNow.getByLabel('Date').inputValue() > today).toBe(true)
+  // Fill the box for tomorrow at 9am, and send the plan.
+  await fillBox(page, 'A fresh chair is waiting for you.')
+  await expect(page.getByRole('button', { name: /9am, Planned/ })).toBeVisible()
+  await page.getByRole('button', { name: 'Send the plan' }).click()
+  await expect(page.getByRole('status')).toContainText('Your plan is under Waiting for you')
+  await expect(page.getByRole('button', { name: /9am, Waiting/ })).toBeVisible()
   await openCards(page)
-  await expect(page.locator('li.card').getByLabel('Date')).toHaveValue(today)
   await page.getByRole('button', { name: 'Publish now' }).click()
   await expect(page.getByRole('status')).toHaveText('Published to your Page.')
   expect((await fakePage()).posts).toMatchObject([{ message: 'A fresh chair is waiting for you.', photo: true }])
@@ -79,13 +86,11 @@ test('connect, draft, approve, publish, reply, and delete the account', async ({
   await expect(page.getByRole('status')).toHaveText('Deleted from your Page.')
   expect((await fakePage()).posts).toHaveLength(0)
 
-  // Stage 3: an unconfirmed price is flagged for the owner; drafts for the week wait for approval.
+  // Stage 3: an unconfirmed price is flagged for the owner.
   await openSections(page)
-  await addNow.getByLabel('Your words, or notes for the AI').fill('Haircuts only $9!')
-  await expect(addNow.getByLabel('Let the AI write it from my notes')).toBeChecked()
-  await addNow.getByLabel('Let the AI write it from my notes').uncheck()
-  await addNow.getByRole('button', { name: 'Add draft' }).click()
-  await expect(page.getByRole('status')).toContainText('Draft added')
+  await fillBox(page, 'Haircuts only $9!')
+  await page.getByRole('button', { name: 'Send the plan' }).click()
+  await expect(page.getByRole('status')).toContainText('Your plan is under Waiting for you')
   await openCards(page)
   await expect(page.getByText('Check this before you approve: "$9"')).toBeVisible()
   // Without the tick it is not published.
@@ -94,9 +99,21 @@ test('connect, draft, approve, publish, reply, and delete the account', async ({
   expect((await fakePage()).posts).toHaveLength(0)
   await page.getByRole('button', { name: 'Remove' }).click()
 
+  // An unticked day takes no input and is not sent.
   await openSections(page)
-  await page.getByRole('button', { name: 'Draft the coming week' }).click()
-  await expect(page.getByRole('status')).toHaveText('New drafts are ready.')
+  await fillBox(page, 'Fresh towels and a warm welcome.')
+  const day = page.getByRole('checkbox', { name: `Include ${tomorrowLabel()}` })
+  await day.uncheck()
+  await expect(page.getByRole('button', { name: /9am, Planned/ })).toBeDisabled()
+  await page.getByRole('button', { name: 'Send the plan' }).click()
+  await expect(page.getByRole('status')).toContainText('nothing to send')
+  await day.check()
+  await page.getByRole('button', { name: 'Send the plan' }).click()
+  await expect(page.getByRole('status')).toContainText('Your plan is under Waiting for you')
+  await openSections(page)
+  await fillBox(page, 'Our door is open to neighbours.', 10)
+  await page.getByRole('button', { name: 'Send the plan' }).click()
+  await expect(page.getByRole('status')).toContainText('Your plan is under Waiting for you')
   // Words changed and approved in one step, without saving first.
   const draft = page.locator('li.card').first()
   const box = draft.getByLabel('Text')
@@ -111,6 +128,16 @@ test('connect, draft, approve, publish, reply, and delete the account', async ({
   const scheduled = page.locator('section', { has: page.getByRole('heading', { name: 'Approved and scheduled' }) })
   await expect(scheduled.getByLabel('Text')).toHaveValue(words)
   await page.getByRole('button', { name: 'Approve all without warnings' }).click()
+  await expect(page.getByRole('status')).toHaveText('Approved.')
+  // Offered once something has been approved.
+  await openSections(page)
+  await page.getByLabel('Post my plans without asking me').check()
+  await page.getByRole('button', { name: 'Save choice' }).click()
+  await expect(page.getByRole('status')).toContainText('posted without asking')
+  await openSections(page)
+  await fillBox(page, 'Come and say hello.', 11)
+  await page.getByRole('button', { name: 'Send the plan' }).click()
+  await expect(page.getByRole('status')).toContainText('are approved')
   await expect(page.getByRole('heading', { name: 'Approved and scheduled' })).toBeVisible()
   expect((await fakePage()).posts).toHaveLength(0)
   await page.getByRole('button', { name: /Stop posting/ }).click()

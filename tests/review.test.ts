@@ -8,7 +8,7 @@ import sharp from 'sharp'
 import { beforeEach, describe, expect, test } from 'vitest'
 import { deleteAccount } from '@/account/account'
 import { fakeWriter } from '@/ai/fake'
-import { WriterError, type Writer } from '@/ai/writer'
+import { type Writer } from '@/ai/writer'
 import { cancelSubscription, checkoutUrl, handleStripeEvent, type BillingConfig, type StripeApi } from '@/billing/billing'
 import type { Db } from '@/db/client'
 import { businesses, inboxItems, pageConnections, posts, subscriptions } from '@/db/schema'
@@ -162,23 +162,13 @@ describe('timing', () => {
 
   test('a failed email is tried again', async () => {
     await connect()
+    await createPost(db, a, { source: 'plan', message: 'Words.', scheduledAt: later(HOUR) }, now)
     let tries = 0
     const mailer: Mailer = { sendLoginLink: async () => {}, send: async () => { if (++tries === 1) throw new Error('down') } }
     await runJobs(db, jobs(mailer), now)
     await runJobs(db, jobs(mailer), later(60_000))
     await runJobs(db, jobs(mailer), later(120_000))
     expect(tries).toBe(2)
-  })
-
-  test('an AI outage does not use up the day, and the week is caught up', async () => {
-    await connect()
-    let calls = 0
-    const down: Writer = { ...fakeWriter(), write: async () => { calls++; throw new WriterError('unavailable') } }
-    const saturday = new Date('2026-12-26T17:00:00Z')
-    for (let i = 0; i < 20; i++) await runJobs(db, jobs(mail().mailer, { writer: down }), new Date(saturday.getTime() + i * 30_000))
-    expect(calls).toBeLessThanOrEqual(2)
-    await runJobs(db, jobs(mail().mailer), new Date('2026-12-28T13:00:00Z'))
-    expect((await listPosts(db, a, ['PENDING_APPROVAL'])).length).toBeGreaterThan(0)
   })
 
   test('a busy Facebook is retried later, not at once', async () => {

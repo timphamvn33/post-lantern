@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { beforeEach, describe, expect, test } from 'vitest'
+import { beforeEach, describe, expect, test, vi } from 'vitest'
 import type { Db } from '@/db/client'
 import { connectSessions, pageConnections } from '@/db/schema'
 import type { TenantContext } from '@/db/tenant'
@@ -22,6 +22,14 @@ beforeEach(async () => {
 })
 
 describe('connecting a Page', () => {
+  test('logs how many Pages Facebook sent and how many can be posted to, without naming them', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    meta.listPages = async () => [{ id: 'page-9', name: 'Secret Bakery', accessToken: 'secret-token', tasks: ['MODERATE'] }]
+    expect(await finishLogin(db, meta, key, a, 'code', 'uri')).toBe(0)
+    expect(log.mock.calls.flat()).toEqual(['Facebook sent 1 Page(s), 0 with permission to post.'])
+    log.mockRestore()
+  })
+
   test('lists the pages without tokens, then stores the chosen one encrypted', async () => {
     await finishLogin(db, meta, key, a, 'code', 'uri')
     expect(await pendingPages(db, key, a)).toEqual([{ id: 'page-1', name: 'Demo Page' }, { id: 'page-2', name: 'Second Demo Page' }])

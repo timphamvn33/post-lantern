@@ -28,9 +28,12 @@ export async function finishLogin(
 ): Promise<number> {
   const userToken = await meta.exchangeCode(code, redirectUri)
   const fbUserId = await meta.userId(userToken)
-  const pages = (await meta.listPages(userToken))
+  const sent = await meta.listPages(userToken)
+  const pages = sent
     .filter((p) => p.tasks.includes('CREATE_CONTENT') || p.tasks.includes('MANAGE'))
     .map(({ id, name, accessToken }) => ({ id, name, accessToken }))
+  // Counts only: tells apart "no Page was shared with us" from "shared, but we may not post".
+  console.log(`Facebook sent ${sent.length} Page(s), ${pages.length} with permission to post.`)
   const row = {
     businessId: ctx.businessId,
     payload: seal(JSON.stringify({ userToken, fbUserId, pages }), ctx.businessId, key),

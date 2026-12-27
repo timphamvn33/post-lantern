@@ -1,0 +1,1 @@
+ALTER TABLE "businesses" ADD COLUMN "auto_approve" boolean DEFAULT false NOT NULL;

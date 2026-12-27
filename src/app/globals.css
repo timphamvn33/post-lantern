@@ -1,0 +1,290 @@
+/* One blue and plain surfaces. Light is white with blue; dark is black with blue.
+   light-dark() picks by the device, unless the switch has set data-theme. */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f0f2f5, #000000);
+  --card: light-dark(#ffffff, #111214);
+  --field: light-dark(#ffffff, #000000);
+  --line: light-dark(#d8dade, #2c2e33);
+  --ink: light-dark(#1c1e21, #e9eaee);
+  --muted: light-dark(#5a606b, #a2a7b0);
+  /* Blue for text and edges, and a deeper one behind white button words. */
+  --accent: light-dark(#0866d8, #1f9cf0);
+  --fill: light-dark(#0866d8, #007acc);
+  --on-accent: #ffffff;
+  --green: light-dark(#17692f, #7ee29a);
+  --amber: light-dark(#855300, #ffc857);
+  --red: light-dark(#bb2233, #ff8095);
+  --radius: 0.75rem;
+  --page: 90rem;
+}
+:root[data-theme='light'] { color-scheme: light; }
+:root[data-theme='dark'] { color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; color: var(--ink); background: var(--bg); font: 1rem/1.6 var(--font-body), system-ui, sans-serif; }
+/* Reading pages stay narrow; pages with the menu use the screen. */
+main { max-width: 46rem; margin: 0 auto; padding: 0.5rem 1rem 5rem; overflow-wrap: anywhere; }
+main:has(> nav) { max-width: var(--page); padding-inline: clamp(0.75rem, 3vw, 2.5rem); }
+h1, h2, legend, .brand { font-family: var(--font-display), var(--font-body), sans-serif; letter-spacing: 0.02em; }
+h1 { font-size: clamp(1.8rem, 6vw, 2.5rem); line-height: 1.15; margin: 1.5rem 0 1rem; }
+h2 { font-size: 1.15rem; text-transform: uppercase; margin: 2.5rem 0 0.75rem; }
+a { color: var(--accent); text-underline-offset: 0.2em; }
+
+/* Navigation */
+.topbar { max-width: var(--page); margin: 0 auto; padding: 0.75rem clamp(0.75rem, 3vw, 2.5rem) 0; display: flex; justify-content: flex-end; }
+nav { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; padding-bottom: 0.75rem; border-bottom: 1px solid var(--line); }
+.brand { font-weight: 700; text-transform: uppercase; margin-right: auto; color: var(--accent); }
+nav form { margin: 0; }
+/* The menu is a panel on the right until the screen is wide enough for one row. */
+.menu {
+  position: fixed; inset: 0 0 0 auto; width: min(18rem, 85vw); height: 100%; max-height: none; margin: 0;
+  padding: 1rem; overflow-y: auto; color: var(--ink); background: var(--card); border: 0; border-left: 1px solid var(--line);
+}
+.menu:popover-open { display: flex; flex-direction: column; gap: 0.75rem; }
+.menu::backdrop { background: rgb(0 0 0 / 0.5); }
+.menu-close { align-self: flex-end; }
+nav .bell, nav .menu-open, nav .menu-close { display: grid; place-items: center; width: 2.75rem; min-height: 2.75rem; padding: 0; }
+nav svg { width: 1.4rem; height: 1.4rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.tabs { display: flex; flex-direction: column; gap: 0.4rem; }
+.tabs a {
+  display: flex; align-items: center; min-height: 2.75rem; flex: none; padding: 0.4rem 0.85rem; border: 1px solid var(--line); border-radius: 2rem;
+  color: var(--muted); background: var(--card); text-decoration: none; font-size: 0.9rem; font-weight: 600;
+}
+.tabs a:hover { color: var(--ink); border-color: var(--accent); }
+.tabs a[aria-current='page'] { color: var(--on-accent); background: var(--fill); border-color: var(--fill); }
+
+/* The bell and its list. */
+nav .bell { position: relative; }
+.badge {
+  position: absolute; top: -0.4rem; right: -0.4rem; min-width: 1.3rem; padding: 0 0.3rem; border-radius: 1rem;
+  font: 700 0.75rem/1.3rem var(--font-body), sans-serif; color: #fff; background: #d92d20;
+}
+.alerts {
+  position: fixed; inset: 3.75rem 0.75rem auto auto; width: min(22rem, calc(100vw - 1.5rem)); max-height: 75vh; margin: 0;
+  overflow-y: auto; padding: 0.9rem 1rem; color: var(--ink); background: var(--card); border: 1px solid var(--accent); border-radius: var(--radius);
+}
+.alerts h2 { margin: 0 0 0.5rem; }
+.alerts ul { list-style: none; padding: 0; margin: 0 0 0.6rem; }
+.alerts li a { display: block; padding: 0.55rem 0; border-bottom: 1px solid var(--line); color: var(--ink); text-decoration: none; }
+.alerts .note { display: block; }
+
+/* What someone wrote, and our answer to it. */
+.said blockquote { margin: 0.5rem 0; padding: 0.5rem 0.8rem; border-left: 3px solid var(--accent); background: var(--bg); border-radius: 0 0.5rem 0.5rem 0; }
+.said blockquote p { margin: 0.2rem 0 0; white-space: pre-wrap; }
+.said:target { border-color: var(--accent); outline: 2px solid var(--accent); }
+.plain .row .note { flex: 1 1 12rem; }
+
+/* Forms */
+label { display: block; margin: 0.75rem 0; font-weight: 600; font-size: 0.95rem; }
+input:not([type='checkbox'], [type='radio']), select, textarea {
+  display: block; width: 100%; margin-top: 0.3rem; padding: 0.7rem 0.8rem; font: inherit; font-weight: 400;
+  color: var(--ink); background: var(--field); border: 1px solid var(--line); border-radius: 0.6rem;
+}
+input:not([type='checkbox'], [type='radio']):focus, select:focus, textarea:focus { border-color: var(--accent); }
+input[type='checkbox'], input[type='radio'] { width: 1.15rem; height: 1.15rem; vertical-align: -0.18rem; margin-right: 0.35rem; accent-color: var(--accent); }
+input[type='file']::file-selector-button {
+  margin-right: 0.75rem; padding: 0.35rem 0.8rem; font: inherit; color: var(--accent);
+  background: transparent; border: 1px solid var(--accent); border-radius: 0.5rem; cursor: pointer;
+}
+button {
+  min-height: 2.75rem; padding: 0.55rem 1.2rem; font: inherit; font-weight: 700; cursor: pointer;
+  color: var(--on-accent); background: var(--fill); border: 1px solid var(--fill); border-radius: 0.6rem;
+}
+button:hover { filter: brightness(1.1); }
+button.quiet, nav button { color: var(--ink); background: var(--card); border-color: var(--line); font-weight: 600; }
+button.quiet:hover, nav button:hover { border-color: var(--accent); }
+nav button { min-height: 2.2rem; padding: 0.25rem 0.8rem; font-size: 0.85rem; }
+.topbar button { display: grid; place-items: center; width: 2.75rem; padding: 0; border-radius: 50%; }
+.topbar svg { width: 1.25rem; height: 1.25rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.topbar .sun, :root[data-theme='dark'] .topbar .moon { display: none; }
+:root[data-theme='dark'] .topbar .sun { display: block; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .topbar .moon { display: none; }
+  :root:not([data-theme='light']) .topbar .sun { display: block; }
+}
+button:disabled { opacity: 0.55; cursor: default; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+/* Cards */
+ul.cards { list-style: none; padding: 0; }
+li.card, fieldset, section > form, .fold > form, main > form:not(nav form, .plain), .panel {
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 1rem 1.15rem; margin: 0 0 1rem;
+}
+li.card form { background: none; }
+fieldset legend { padding: 0 0.4rem; color: var(--accent); }
+img { max-width: 100%; height: auto; border-radius: 0.6rem; border: 1px solid var(--line); }
+ul.grid { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: 0.75rem; }
+ul.grid li { display: flex; flex-direction: column; gap: 0.5rem; }
+ul.grid img, ul.grid video { width: 100%; aspect-ratio: 1; object-fit: cover; }
+video { max-width: 100%; max-height: 22rem; border-radius: 0.6rem; background: #000; }
+.row { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.6rem; align-items: center; }
+
+/* Numbers at a glance */
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.6rem; margin: 1rem 0; }
+.stats div { border: 1px solid var(--line); border-radius: var(--radius); padding: 0.7rem; background: var(--card); }
+.stats strong { display: block; font: 700 2rem/1.1 var(--font-display), sans-serif; color: var(--accent); }
+.stats span { color: var(--muted); font-size: 0.8rem; }
+
+/* Status labels */
+.card-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.5rem; }
+.chip { font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; padding: 0.15rem 0.65rem; border: 1px solid currentColor; border-radius: 2rem; color: var(--accent); }
+.chip[data-state='HELD'], .chip[data-state='UNKNOWN'] { color: var(--amber); }
+.chip[data-state='FAILED'], .chip[data-state='EXPIRED'] { color: var(--red); }
+.chip[data-state='PUBLISHED'] { color: var(--green); }
+
+.note { color: var(--muted); font-size: 0.9rem; }
+.warnings { color: var(--amber); }
+[role='status'] { background: var(--card); border: 1px solid var(--accent); border-radius: 0.6rem; padding: 0.65rem 0.9rem; }
+[role='alert'] { color: var(--red); }
+
+/* Front door */
+.hero { padding-top: 2rem; }
+.hero h1 { font-size: clamp(2.4rem, 11vw, 4.2rem); margin-top: 0.5rem; }
+.kicker { color: var(--accent); font-weight: 700; text-transform: uppercase; letter-spacing: 0.18em; font-size: 0.8rem; }
+.lead { font-size: 1.15rem; color: var(--muted); max-width: 32rem; }
+.cta {
+  display: inline-block; margin: 0.5rem 0 1.5rem; padding: 0.8rem 1.8rem; border-radius: 0.6rem; font-weight: 700;
+  color: var(--on-accent); background: var(--fill); text-decoration: none;
+}
+.steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: 0.75rem; }
+.steps .panel strong { display: block; color: var(--accent); }
+.narrow { max-width: 26rem; padding-top: 2rem; }
+
+/* Wider screens: the menu fits on one line, cards sit side by side, long forms take two columns. */
+.columns { columns: 22rem 2; column-gap: 2.5rem; }
+.columns > * { break-inside: avoid; }
+.columns > [role='status'] { column-span: all; }
+.panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr)); gap: 0 1.5rem; align-items: start; }
+fieldset { min-width: 0; }
+/* A draft is shown whole: the box grows with its words. */
+li.card textarea { field-sizing: content; min-height: 7rem; }
+.days { display: flex; flex-wrap: wrap; column-gap: 1.25rem; border: 0; padding: 0; margin: 0; }
+section > form > .days, .fold > form > .days { background: none; border: 0; padding: 0; margin: 0; }
+.days label { margin: 0.4rem 0; }
+.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr)); gap: 0 1rem; margin-bottom: 0.75rem; }
+input[type='file'] { max-width: 100%; }
+@media (min-width: 40rem) {
+  ul.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(24rem, 100%), 1fr)); gap: 1rem; align-items: start; }
+  ul.cards li.card { margin: 0; }
+}
+/* Wide screens: the menu is a column on the left that stays put. */
+@media (min-width: 64rem) {
+  main:has(> nav) { max-width: none; padding-left: calc(15rem + clamp(1rem, 2.5vw, 2.5rem)); }
+  nav {
+    position: fixed; inset: 0 auto 0 0; z-index: 2; width: 15rem; flex-direction: column; flex-wrap: nowrap; align-items: stretch;
+    gap: 1rem; padding: 1.25rem 0.9rem; overflow-y: auto; background: var(--card); border: 0; border-right: 1px solid var(--line);
+  }
+  .brand { margin-right: 0; }
+  nav .bell { position: absolute; top: 0.8rem; right: 0.8rem; }
+  .menu { position: static; display: flex; flex: 1; flex-direction: column; align-items: stretch; gap: 0.75rem; width: auto; height: auto; padding: 0; overflow: visible; background: none; border: 0; }
+  nav .menu-open, nav .menu-close { display: none; }
+  .tabs a { border-radius: 0.6rem; }
+  /* The first two are the everyday ones; the rest sit below a line. */
+  .tabs a:nth-child(2) { margin-bottom: 0.9rem; }
+  .menu form { margin-top: auto; }
+  .menu form button { width: 100%; }
+  .alerts { inset: 0.8rem auto auto 15.75rem; }
+  .hero { max-width: 72rem; }
+}
+/* Narrow screens: the bar with the bell and the menu stays in reach. */
+@media (max-width: 63.99rem) {
+  nav { position: sticky; top: 0; z-index: 2; padding-top: 0.5rem; padding-bottom: 0.5rem; background: var(--bg); }
+}
+/* On a phone the notifications rise from the bottom, within reach of a thumb and clear of the bell. */
+@media (max-width: 40rem) {
+  .alerts { inset: auto 0 0 0; width: 100%; max-width: none; max-height: 70vh; border-radius: var(--radius) var(--radius) 0 0; }
+  .alerts::backdrop { background: rgb(0 0 0 / 0.5); }
+  .stats { grid-template-columns: repeat(2, 1fr); }
+}
+
+/* Phones: bigger touch targets and full-width buttons. */
+@media (max-width: 40rem) {
+  nav button { min-height: 2.75rem; }
+  .row > form, .row > button { flex: 1 1 9rem; }
+  .row button, main form > button { width: 100%; }
+  .stats div { padding: 0.55rem; }
+  .stats strong { font-size: 1.6rem; }
+  ul.grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  li.card, fieldset, section > form, .fold > form, main > form:not(nav form, .plain), .panel { padding: 0.85rem; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @media (max-width: 63.99rem) { .menu:popover-open { animation: slide-in 0.2s ease-out; } }
+  @keyframes slide-in { from { transform: translateX(100%); } }
+  a, button, input, select, textarea { transition: border-color 0.2s, filter 0.2s; }
+}
+
+/* Shown while the AI writes: the shape of the post to come. */
+.working { flex-basis: 100%; width: 100%; }
+.skeleton span { display: block; height: 0.85rem; margin: 0.5rem 0; border-radius: 4px; background: currentColor; opacity: 0.16; }
+.skeleton span:nth-child(2) { width: 85%; }
+.skeleton span:nth-child(3) { width: 60%; }
+@media (prefers-reduced-motion: no-preference) {
+  .skeleton span { animation: waiting 1.4s ease-in-out infinite alternate; }
+  @keyframes waiting { to { opacity: 0.34; } }
+}
+
+/* A folded post: its date, a small picture and two lines of its words, ending in an ellipsis. */
+.row.add { align-items: end; }
+/* Without this the fields sit higher than the button beside them. */
+.row.add label { margin-bottom: 0; }
+.row.add select, .row.add input, .row.add button { height: 2.9rem; }
+.fold > summary h2 { margin-block: 0.75rem; }
+section:has(> .fold) { margin-block: 1rem; }
+a.share { display: inline-block; font-weight: 700; padding: 0.4rem 0; }
+.fold > summary { cursor: pointer; }
+.fold > summary h2 { display: inline-block; vertical-align: middle; }
+li.card summary { cursor: pointer; }
+li.card summary .card-head { display: inline-flex; vertical-align: middle; margin: 0 0 0.4rem; }
+.peek { display: flex; gap: 0.75rem; align-items: flex-start; }
+.peek img { width: 3.5rem; height: 3.5rem; flex: none; object-fit: cover; }
+.excerpt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+li.card summary .note { display: block; }
+li.card details[open] .peek { display: none; }
+li.card details[open] summary { margin-bottom: 0.75rem; }
+
+/* The table of days and hours. */
+.plan-scroll { overflow-x: auto; margin: 0.8rem 0; }
+table.plan { border-collapse: separate; border-spacing: 3px; font-size: 0.8rem; }
+table.plan thead th { font-weight: 600; white-space: nowrap; }
+table.plan tbody th { position: sticky; left: 0; background: var(--bg); text-align: left; white-space: nowrap; padding-right: 0.5rem; }
+table.plan th .note { display: block; }
+table.plan .day { min-height: 0; margin: 0; padding: 0; border: 0; background: none; color: var(--ink); font-weight: 600; }
+table.plan .slot { width: 100%; min-width: 3.4rem; min-height: 2.2rem; margin: 0; padding: 0.2rem 0.3rem; font-size: 0.75rem; font-weight: 600; color: var(--ink); background: var(--card); border-color: var(--line); }
+table.plan .slot:hover:enabled { border-color: var(--accent); }
+table.plan .slot[data-state='planned'] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, var(--card)); }
+table.plan .slot[data-state='waiting'] { border-color: #b08900; background: color-mix(in srgb, #ffd60a 45%, var(--card)); }
+table.plan .slot[data-state='approved'] { border-color: #1a7f37; background: color-mix(in srgb, #2da44e 40%, var(--card)); }
+table.plan .slot[data-state='posted'] { border-color: var(--line); background: color-mix(in srgb, var(--ink) 14%, var(--card)); }
+table.plan .slot[data-state='problem'], table.plan .slot[data-state='missed'] { border-color: #c62828; background: color-mix(in srgb, #e53935 28%, var(--card)); }
+table.plan .slot[draggable='true'] { cursor: grab; }
+table.plan .slot[data-writing] { border-style: dashed; animation: writing 1.2s ease-in-out infinite alternate; }
+@keyframes writing { to { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { table.plan .slot[data-writing] { animation: none; } }
+table.plan .slot:disabled { opacity: 0.3; cursor: default; }
+table.plan tr[data-off] th { opacity: 0.45; }
+.periods button[aria-pressed='true'] { background: var(--accent); color: light-dark(#fff, #000); }
+dialog.planner { width: min(32rem, 94vw); border: 1px solid var(--accent); border-radius: 0.8rem; background: var(--bg); color: var(--ink); }
+dialog.planner::backdrop { background: rgb(0 0 0 / 0.6); }
+dialog.planner > .row { justify-content: space-between; margin-top: 0; }
+/* On a phone the 24 columns do not fit: the chosen day is listed hour by hour. */
+@media (max-width: 40rem) {
+  table.plan, table.plan tbody, table.plan tr, table.plan th, table.plan td { display: block; }
+  table.plan thead { display: none; }
+  table.plan tbody th { position: static; }
+  table.plan td { display: none; }
+  table.plan tr[data-picked] td { display: flex; align-items: center; gap: 0.6rem; margin: 3px 0 3px 2rem; }
+  table.plan tr[data-picked] td::before { content: attr(data-hour); width: 3rem; }
+}
+
+/* Waiting is yellow and scheduled is green, in the day table and on the cards. */
+table.review { width: 100%; max-width: 44rem; margin: 0.8rem 0; border-collapse: collapse; font-size: 0.85rem; }
+table.review th, table.review td { padding: 0.3rem 0.4rem; border-bottom: 1px solid var(--line); text-align: left; }
+table.review tbody th { white-space: nowrap; font-weight: 600; }
+table.times { border-collapse: separate; border-spacing: 4px; font-size: 0.8rem; }
+button.cluster { min-height: 2.2rem; margin: 0; padding: 0.25rem 0.6rem; font-size: 0.8rem; font-weight: 600; color: var(--ink); }
+button.cluster[data-state='waiting'] { border-color: #b08900; background: color-mix(in srgb, #ffd60a 45%, var(--card)); }
+button.cluster[data-state='approved'] { border-color: #1a7f37; background: color-mix(in srgb, #2da44e 40%, var(--card)); }
+button.cluster[aria-pressed='true'] { outline: 3px solid var(--accent); }
+li.card[data-state='PENDING_APPROVAL'], li.card[data-state='HELD'] { border-color: #b08900; background: color-mix(in srgb, #ffd60a 16%, var(--card)); }
+li.card[data-state='APPROVED'] { border-color: #1a7f37; background: color-mix(in srgb, #2da44e 16%, var(--card)); }

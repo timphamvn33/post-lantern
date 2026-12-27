@@ -1,8 +1,6 @@
 ---
 paths:
-  - "**/meta/**"
-  - "**/webhooks/**"
-  - "**/auth/**"
+  - "src/**"
 ---
 
 # Meta Platform Guardrails
@@ -11,3 +9,4 @@ paths:
 - Verify `X-Hub-Signature-256` on all incoming Meta webhook requests before parsing payloads.
 - Respect Messenger's 24-hour messaging window and include clear automated-assistant disclosure where required.
 - Keep `/privacy` and data-deletion callback endpoints implemented and documented for App Review.
+- `pages_read_user_content` for reading comments (phase 2).
